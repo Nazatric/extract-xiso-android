@@ -60,6 +60,7 @@ object OutputResolver {
             OverwritePolicy.Skip -> Result(item, item.baseName, skip = true)
             OverwritePolicy.Overwrite -> Result(item, item.baseName)
             OverwritePolicy.Rename -> {
+                // Every suffix from 2 to 999 is taken: a real but rare failure.
                 val suffix = firstFreeSuffix(item, parts) ?: return Result(
                     item,
                     item.baseName,

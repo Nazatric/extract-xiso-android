@@ -34,8 +34,6 @@ data class AppSettings(
     val verifyAfterWrite: Boolean = true,
     val scrubUnusedSpace: Boolean = true,
     val skipSystemUpdate: Boolean = false,
-    /** System update folder is kept unless the user asked to skip it. */
-    val keepSystemUpdate: Boolean get() = !skipSystemUpdate
 )
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")

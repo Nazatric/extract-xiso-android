@@ -160,3 +160,4 @@ class QueueRepository(private val file: File) {
         private const val FORMAT_HEADER = "extract-xiso queue 1"
         const val QUEUE_FILE_NAME = "queue.txt"
     }
+}
