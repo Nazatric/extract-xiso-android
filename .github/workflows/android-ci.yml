@@ -47,6 +47,9 @@ jobs:
   android:
     name: Android build, tests and lint
     runs-on: ubuntu-24.04
+    # The native build is built separately above; the APK job must build both
+    # flavours, which takes a while on a cold cache.
+    timeout-minutes: 60
     needs: native
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +63,9 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-36 build-tools;36.0.0 cmake;3.22.1 ndk;27.2.12479018"
+          # AGP 9.5 supports up to API 37, and the current AndroidX/Compose
+          # releases require compiling against 37 and AGP 9.1+.
+          packages: "platforms;android-37 build-tools;36.0.0 platform-tools cmake;3.31.6 ndk;27.2.12479018"
 
       - name: Accept SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
@@ -85,7 +90,7 @@ jobs:
 
       - name: Unit tests
         working-directory: android
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       - name: Lint
         working-directory: android

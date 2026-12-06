@@ -1,7 +1,7 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.2.20"
-composeBom = "2025.12.01"
+agp = "9.5.3"
+kotlin = "2.2.20"  # Compose compiler plugin; AGP 9 brings its own KGP
+composeBom = "2026.12.00"
 material3 = "1.5.0"
 activityCompose = "1.12.4"
 lifecycle = "2.11.1"
@@ -42,5 +42,6 @@ compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+# AGP 9 compiles Kotlin itself; only the Compose compiler plugin is applied on
+# top of it.  Declaring kotlin-android as well is an error under built-in Kotlin.
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

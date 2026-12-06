@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -10,13 +9,13 @@ val appVersionCode = 1
 
 android {
     namespace = "com.nazatric.extractxiso"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.nazatric.extractxiso"
         minSdk = 33
-        targetSdk = 36
+        targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
 
@@ -47,8 +46,10 @@ android {
 
     externalNativeBuild {
         cmake {
+            // The SDK manager installs this exact CMake; keeping it pinned means
+            // a local build and CI use the same generator.
             path = file("../native/CMakeLists.txt")
-            version = "3.22.1"
+            version = "3.31.6"
         }
     }
 
