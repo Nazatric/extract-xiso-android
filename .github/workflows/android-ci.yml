@@ -63,9 +63,11 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # AGP 9.5 supports up to API 37, and the current AndroidX/Compose
-          # releases require compiling against 37 and AGP 9.1+.
-          packages: "platforms;android-37 build-tools;36.0.0 platform-tools cmake;3.31.6 ndk;27.2.12479018"
+          # From API 37 Google publishes the platform with its minor version,
+          # so the package is "android-37.0"; there is no plain android-37.
+          # AGP 9.5 supports up to API 37 and the current AndroidX/Compose
+          # releases require compiling against it.
+          packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools cmake;3.22.1 ndk;27.2.12479018"
 
       - name: Accept SDK licences
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
