@@ -159,7 +159,9 @@ Status XboxIsoSource::Parse() {
   }
 
   header_offset_ = offset;
-  uint8_t header[32];
+  // The XDVDFS header is 0x28 bytes (magic, root dir sector/size, file time);
+  // read the whole sector so the 64 bit timestamp does not overrun the buffer.
+  uint8_t header[kSectorSize];
   Status st = reader_->ReadAt(offset + kXisoHeaderOffset, sizeof(header), header);
   if (!st.ok()) return st;
   root_dir_sector_ = LoadLe32(header + 20);
