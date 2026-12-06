@@ -52,9 +52,10 @@ android {
 
     externalNativeBuild {
         cmake {
+            // The engine lives at the repository root, one level above android/.
             // The SDK manager installs this exact CMake; keeping it pinned means
             // a local build and CI use the same generator.
-            path = file("../native/CMakeLists.txt")
+            path = file("../../native/CMakeLists.txt")
             version = "3.22.1"
         }
     }
