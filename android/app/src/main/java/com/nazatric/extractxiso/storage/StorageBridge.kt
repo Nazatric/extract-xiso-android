@@ -73,7 +73,10 @@ class StorageBridge(context: Context) {
         return descriptor.detachFd()
     }
 
-    private fun createDocument(treeUri: String, path: String): Int {
+    // sizeHint is part of the native CREATE_DOC op contract; SAF providers do
+    // their own space reservation, so it is not used here.
+    @Suppress("UNUSED_PARAMETER")
+    private fun createDocument(treeUri: String, path: String, sizeHint: Long): Int {
         val tree = Uri.parse(treeUri)
         val parentPath = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
