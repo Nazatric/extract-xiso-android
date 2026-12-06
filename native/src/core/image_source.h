@@ -110,6 +110,9 @@ class XboxIsoSource : public ImageSource {
 class GodSource : public ImageSource {
  public:
   static Status Open(const std::string& path, std::unique_ptr<ImageSource>* out);
+  // Opens a content package from an InputDir listing (works for SAF trees).
+  static Status OpenFromDir(std::unique_ptr<InputDir> input, const std::string& display_name,
+                            std::unique_ptr<ImageSource>* out);
 
   Format format() const override { return Format::God; }
   std::string name() const override { return name_; }
@@ -131,6 +134,7 @@ class GodSource : public ImageSource {
  private:
   GodSource() = default;
   Status Parse();
+  Status ParseParts();
   struct Remap {
     uint32_t part = 0;
     uint64_t offset = 0;
@@ -150,6 +154,8 @@ class GodSource : public ImageSource {
 class CciSource : public ImageSource {
  public:
   static Status Open(const std::string& path, std::unique_ptr<ImageSource>* out);
+  static Status OpenReader(std::unique_ptr<FileReader> reader, const std::string& display_name,
+                           std::unique_ptr<ImageSource>* out);
   static Status ValidateHeader(FileReader* reader, std::string* detail);
 
   Format format() const override { return Format::Cci; }
@@ -189,6 +195,8 @@ class CciSource : public ImageSource {
 class CsoSource : public ImageSource {
  public:
   static Status Open(const std::string& path, std::unique_ptr<ImageSource>* out);
+  static Status OpenReader(std::unique_ptr<FileReader> reader, const std::string& display_name,
+                           std::unique_ptr<ImageSource>* out);
   static Status ValidateHeader(FileReader* reader, std::string* detail);
 
   Format format() const override { return Format::Cso; }
@@ -224,10 +232,15 @@ class CsoSource : public ImageSource {
   uint64_t file_time_ = 0;
 };
 
+// Adapts a FileReader into an std::istream (ZArchive needs stream I/O).
+std::unique_ptr<std::istream> MakeReaderStream(std::unique_ptr<FileReader> reader);
+
 // ZArchive container; the stored game image is exposed as a sector stream.
 class ZarSource : public ImageSource {
  public:
   static Status Open(const std::string& path, std::unique_ptr<ImageSource>* out);
+  static Status OpenReader(std::unique_ptr<std::istream> stream, const std::string& display_name,
+                           std::unique_ptr<ImageSource>* out);
   static Status ValidateArchive(const std::string& path, std::string* detail);
 
   Format format() const override { return Format::Zar; }
@@ -247,6 +260,7 @@ class ZarSource : public ImageSource {
  private:
   ZarSource() = default;
   Status Parse();
+  Status ParseEntries();
   uint64_t ImageBaseOffset(const std::string& candidate);
 
   std::string name_;
@@ -263,6 +277,10 @@ class ZarSource : public ImageSource {
 
 // Picks the right implementation for `path` (file or directory).
 Status OpenImage(const std::string& path, std::unique_ptr<ImageSource>* out);
+
+// Opens a container that owns an internal file table (God content folder or a
+// ZArchive archive) through the active platform.
+Status OpenContainer(const std::string& path, Format format, std::unique_ptr<ImageSource>* out);
 
 struct ImageProbe {
   Format format = Format::Unknown;

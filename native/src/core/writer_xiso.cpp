@@ -50,7 +50,7 @@ class XisoWriter : public ImageWriter {
 
   Status Verify(OutputDir* output) override {
     std::unique_ptr<FileReader> reader;
-    Status st = FileReader::OpenPath(JoinPath(output->Describe(), base_name_ + ".1.iso"), &reader);
+    Status st = output->OpenReader(base_name_ + ".1.iso", &reader);
     if (!st.ok()) return Fail(Code::VerificationFailed, "cannot reopen the written ISO: " + st.message);
     uint8_t header[kSectorSize];
     if (reader->size() < kXisoHeaderOffset + kSectorSize) {

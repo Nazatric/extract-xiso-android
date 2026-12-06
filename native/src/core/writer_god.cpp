@@ -158,13 +158,13 @@ class GodWriter : public ImageWriter {
     std::vector<std::array<uint8_t, kSha1DigestSize>> part_mht_digest(part_count);
     for (uint32_t part = 0; part < part_count; ++part) {
       const std::string rel = data_rel + "/Data" + Pad4(part);
-      const std::string abs = JoinPath(output->Describe(), rel);
 
       std::unique_ptr<FileReader> reader;
-      st = FileReader::OpenPath(abs, &reader);
+      st = output->OpenReader(rel, &reader);
       if (!st.ok()) return st;
-      std::unique_ptr<FileWriter> inplace = OpenInPlace(abs);
-      if (!inplace) return Fail(Code::IoError, "cannot open God part for hashing: " + rel);
+      std::unique_ptr<FileWriter> inplace;
+      st = output->OpenOutput(rel, &inplace);
+      if (!st.ok()) return Fail(Code::IoError, "cannot open God part for hashing: " + rel);
 
       const uint64_t blocks = reader->size() / kBlockSize;
       if (blocks < 2) return Fail(Code::Internal, "God part too small");
@@ -222,7 +222,7 @@ class GodWriter : public ImageWriter {
 
   Status Verify(OutputDir* output) override {
     std::unique_ptr<FileReader> reader;
-    Status st = FileReader::OpenPath(JoinPath(output->Describe(), HeaderRel()), &reader);
+    Status st = output->OpenReader(HeaderRel(), &reader);
     if (!st.ok()) return Fail(Code::VerificationFailed, "content header missing: " + st.message);
     uint8_t magic[4];
     st = reader->ReadAt(0, 4, magic);
@@ -233,7 +233,10 @@ class GodWriter : public ImageWriter {
     }
     // Validate the part structure and hash chain of the first part.
     std::unique_ptr<ImageSource> source;
-    st = GodSource::Open(JoinPath(output->Describe(), ContentDir() + "/" + base_name_ + ".data"), &source);
+    std::unique_ptr<InputDir> payload;
+    st = output->OpenSubdir(ContentDir() + "/" + base_name_ + ".data", &payload);
+    if (!st.ok()) return Fail(Code::VerificationFailed, "God content unreadable: " + st.message);
+    st = GodSource::OpenFromDir(std::move(payload), base_name_, &source);
     if (!st.ok()) return Fail(Code::VerificationFailed, "God content unreadable: " + st.message);
     uint8_t sector[kSectorSize];
     st = source->ReadAt(kXisoHeaderOffset, kXisoMagicLen, sector);
@@ -264,18 +267,6 @@ class GodWriter : public ImageWriter {
 
   std::string ContentDir() const { return xbox360_ ? "00007000" : "00005000"; }
   std::string HeaderRel() const { return ContentDir() + "/" + base_name_; }
-
-  std::unique_ptr<FileWriter> OpenInPlace(const std::string& path) {
-#if !defined(_WIN32)
-    const int fd = ::open(path.c_str(), O_RDWR);
-    if (fd < 0) return nullptr;
-    std::unique_ptr<FileWriter> writer;
-    if (!FileWriter::AdoptFd(fd, path, &writer).ok()) return nullptr;
-    return writer;
-#else
-    return nullptr;
-#endif
-  }
 
   Status WriteContentHeader(OutputDir* output, const std::string& rel, uint32_t part_count,
                             const std::vector<uint64_t>& part_sizes,

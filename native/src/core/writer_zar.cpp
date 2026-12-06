@@ -9,6 +9,8 @@
 
 #include <zarchive/zarchivewriter.h>
 
+#include <istream>
+
 #include "core/image_source.h"
 #include "core/image_writer.h"
 
@@ -88,12 +90,13 @@ class ZarWriter : public ImageWriter {
   }
 
   Status Verify(OutputDir* output) override {
-    const std::string path = JoinPath(output->Describe(), base_name_ + ".zar");
+    const std::string rel = base_name_ + ".zar";
     std::string detail;
-    Status st = ZarSource::ValidateArchive(path, &detail);
-    if (!st.ok()) return Fail(Code::VerificationFailed, "ZAR archive invalid: " + detail);
     std::unique_ptr<ImageSource> source;
-    st = ZarSource::Open(path, &source);
+    std::unique_ptr<FileReader> payload;
+    Status st = output->OpenReader(rel, &payload);
+    if (!st.ok()) return Fail(Code::VerificationFailed, "cannot reopen the ZAR: " + st.message);
+    st = ZarSource::OpenReader(MakeReaderStream(std::move(payload)), rel, &source);
     if (!st.ok()) return Fail(Code::VerificationFailed, "ZAR content invalid: " + st.message);
     uint8_t sector[kSectorSize];
     st = source->ReadAt(kXisoHeaderOffset, kXisoMagicLen, sector);

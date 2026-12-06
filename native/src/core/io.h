@@ -44,6 +44,8 @@ class FileWriter {
  public:
   static Status CreatePath(const std::string& path, std::unique_ptr<FileWriter>* out, uint64_t preallocate = 0);
   static Status AdoptFd(int fd, const std::string& name, std::unique_ptr<FileWriter>* out);
+  // Re-opens an existing file for random access writes (no truncation).
+  static Status OpenPathForUpdate(const std::string& path, std::unique_ptr<FileWriter>* out);
 
   ~FileWriter();
   FileWriter(const FileWriter&) = delete;
@@ -86,14 +88,33 @@ class InputDir {
 };
 
 // Directory of output files (host path or SAF-backed).
+//
+// Everything the writers need is expressed through this interface so a SAF
+// document/tree (which has no POSIX path) can back it: create, re-open an
+// already created file for in-place patching, and resolve the display path.
 class OutputDir {
  public:
   virtual ~OutputDir() = default;
   virtual Status MakeDirs(const std::string& rel_path) = 0;
   virtual Status CreateFile(const std::string& rel_path, uint64_t size_hint,
                             std::unique_ptr<FileWriter>* out) = 0;
+  // Opens a file previously created through CreateFile (read + write).
+  virtual Status OpenOutput(const std::string& rel_path, std::unique_ptr<FileWriter>* out) = 0;
+  // Opens a read-only view of a file previously created through CreateFile.
+  // SAF documents cannot be re-opened for reading and writing at once, so the
+  // engine never asks for both.
+  virtual Status OpenReader(const std::string& rel_path, std::unique_ptr<FileReader>* out) = 0;
+
+  // Opens a subdirectory of this destination as an input tree (used to
+  // re-read a produced container during verification).
+  virtual Status OpenSubdir(const std::string& rel_path, std::unique_ptr<InputDir>* out) = 0;
   virtual bool Exists(const std::string& rel_path) = 0;
+  // Deletes a file or directory subtree; missing paths are not an error.
+  virtual Status Remove(const std::string& rel_path) = 0;
+  // Absolute location for diagnostics, and a display path for the UI.  Host
+  // implementations return the same value.
   virtual std::string Describe() = 0;
+  virtual std::string DisplayPath(const std::string& rel_path) = 0;
 };
 
 std::unique_ptr<InputDir> MakeHostInputDir(const std::string& root_path);

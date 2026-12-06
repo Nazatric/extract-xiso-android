@@ -34,6 +34,14 @@ using OffsetT = off_t;
 int SysOpenRead(const std::string& path) { return ::open(path.c_str(), O_RDONLY | O_CLOEXEC); }
 #endif
 
+int SysOpenUpdate(const std::string& path) {
+#ifdef _WIN32
+  return _wopen(std::wstring(path.begin(), path.end()).c_str(), _O_RDWR | _O_BINARY);
+#else
+  return ::open(path.c_str(), O_RDWR | O_CLOEXEC);
+#endif
+}
+
 int SysOpenWrite(const std::string& path) {
 #ifdef _WIN32
   return _wopen(std::wstring(path.begin(), path.end()).c_str(),
@@ -208,6 +216,18 @@ Status FileWriter::WriteAt(uint64_t offset, const void* data, size_t size) {
   return Ok();
 }
 
+Status FileWriter::OpenPathForUpdate(const std::string& path, std::unique_ptr<FileWriter>* out) {
+  const int fd = SysOpenUpdate(path);
+  if (fd < 0) return Fail(Code::IoError, "cannot reopen '" + path + "' for update: " + ErrnoText());
+  std::unique_ptr<FileWriter> writer(new FileWriter());
+  writer->fd_ = fd;
+  writer->name_ = BaseName(path);
+  writer->position_ = 0;
+  writer->high_water_ = 0;
+  *out = std::move(writer);
+  return Ok();
+}
+
 Status FileWriter::Append(const void* data, size_t size) { return WriteAt(position_, data, size); }
 
 Status FileWriter::TruncateTo(uint64_t size) {
@@ -373,7 +393,29 @@ class HostOutputDir : public OutputDir {
 #endif
   }
 
+  Status OpenOutput(const std::string& rel_path, std::unique_ptr<FileWriter>* out) override {
+    const std::string abs = JoinPath(root_, rel_path);
+    return FileWriter::OpenPathForUpdate(abs, out);
+  }
+
+  Status OpenReader(const std::string& rel_path, std::unique_ptr<FileReader>* out) override {
+    return FileReader::OpenPath(JoinPath(root_, rel_path), out);
+  }
+
+  Status OpenSubdir(const std::string& rel_path, std::unique_ptr<InputDir>* out) override {
+    *out = MakeHostInputDir(JoinPath(root_, rel_path));
+    return Ok();
+  }
+
+  Status Remove(const std::string& rel_path) override {
+    RemoveHostTree(JoinPath(root_, rel_path));
+    return Ok();
+  }
+
   std::string Describe() override { return root_; }
+  std::string DisplayPath(const std::string& rel_path) override {
+    return JoinPath(root_, rel_path);
+  }
 
  private:
   std::string root_;

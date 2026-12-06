@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "core/job.h"
 
+#include "core/platform.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -144,14 +146,10 @@ namespace {
 
 Status PrepareOutputDir(const std::string& path) {
   if (path.empty()) return Fail(Code::InvalidArgument, "no output directory selected");
-  Status st = Ok();
-  std::unique_ptr<OutputDir> dir = MakeHostOutputDir(path);
-  st = dir->MakeDirs("");
+  std::unique_ptr<OutputDir> dir;
+  Status st = GetPlatform()->OpenOutputDir(path, &dir);
   if (!st.ok()) return st;
-  if (HostFreeSpace(path) == 0) {
-    // statvfs can legitimately fail on some providers; do not block on it.
-  }
-  return Ok();
+  return dir->MakeDirs("");
 }
 
 }  // namespace
@@ -182,7 +180,7 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result) 
   std::string explanation;
   st = EstimateOutputBytes(request, &needed, &explanation);
   if (!st.ok()) return result->status = st;
-  const uint64_t available = HostFreeSpace(request.output_dir);
+  const uint64_t available = GetPlatform()->FreeSpace(request.output_dir);
   if (available > 0 && available < needed) {
     return result->status = Fail(Code::LimitExceeded,
                                  "Not enough free space in the output folder: need about " +
@@ -195,7 +193,9 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result) 
                                       : request.base_name;
   const std::string base_name = SanitizeBaseName(chosen_name);
 
-  std::unique_ptr<OutputDir> output = MakeHostOutputDir(request.output_dir);
+  std::unique_ptr<OutputDir> output;
+  st = GetPlatform()->OpenOutputDir(request.output_dir, &output);
+  if (!st.ok()) return result->status = st;
   WriteOptions options;
   options.compression_level = request.compression_level;
   options.split = request.split;
@@ -217,13 +217,15 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result) 
     const std::string root = base_name;
     st = output->MakeDirs(root);
     if (!st.ok()) return result->status = st;
-    std::unique_ptr<OutputDir> target = MakeHostOutputDir(JoinPath(request.output_dir, root));
+    std::unique_ptr<OutputDir> target;
+    st = GetPlatform()->OpenOutputDir(JoinPath(request.output_dir, root), &target);
+    if (!st.ok()) return result->status = st;
     st = ExtractTree(*source, tree, target.get(), sink, request.skip_system_update);
     if (!st.ok()) {
-      if (st.code == Code::Cancelled) RemoveHostTree(JoinPath(request.output_dir, root));
+      if (st.code == Code::Cancelled) output->Remove(root);
       return result->status = st;
     }
-    result->outputs.push_back(root);
+    result->outputs.push_back(output->DisplayPath(root));
     result->total_bytes = tree.total_file_bytes();
     if (request.verify) {
       // Re-probe the extracted tree: it must contain the launcher executable
@@ -258,7 +260,8 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result) 
 
   std::unique_ptr<NodeDataProvider> files;
   if (source_format == Format::Folder) {
-    folder_input = MakeHostInputDir(request.source_path);
+    st = GetPlatform()->OpenInputDir(request.source_path, &folder_input);
+    if (!st.ok()) return result->status = st;
     std::vector<InputDir::Entry> entries;
     st = folder_input->List(&entries);
     if (!st.ok()) return result->status = st;
@@ -329,21 +332,17 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result) 
     if (st.code == Code::Cancelled) {
       // Remove every partial artefact of this job.
       if (request.target == OutputKind::Zar) {
-    // ZArchive containers are a single file, without the ".1" part suffix.
-    const std::string abs = JoinPath(request.output_dir, container_name + ".zar");
-    if (HostFileExists(abs)) result->outputs.push_back(abs);
-  } else if (request.target == OutputKind::God) {
-        const std::string root = JoinPath(request.output_dir,
-                                          request.xbox360 ? "00007000" : "00005000");
-        const std::string dir = JoinPath(root, container_name);
-        if (HostFileExists(dir)) RemoveHostTree(dir);
+        output->Remove(container_name + ".zar");
+      } else if (request.target == OutputKind::God) {
+        const std::string root = request.xbox360 ? "00007000" : "00005000";
+        output->Remove(JoinPath(root, container_name));
+        output->Remove(JoinPath(root, container_name + ".data"));
       } else {
         const char* ext = OutputKindExtension(request.target);
         for (uint32_t i = 1; i <= 16; ++i) {
           std::string rel = container_name + "." + std::to_string(i);
           if (ext[0] != '\0') rel += std::string(".") + ext;
-          const std::string abs = JoinPath(request.output_dir, rel);
-          if (HostFileExists(abs)) RemoveHostTree(abs);
+          output->Remove(rel);
         }
       }
     }
@@ -362,21 +361,19 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result) 
   const char* extension = OutputKindExtension(request.target);
   if (request.target == OutputKind::Zar) {
     // ZArchive containers are a single file, without the ".1" part suffix.
-    const std::string abs = JoinPath(request.output_dir, container_name + ".zar");
-    if (HostFileExists(abs)) result->outputs.push_back(abs);
+    const std::string rel = container_name + ".zar";
+    if (output->Exists(rel)) result->outputs.push_back(output->DisplayPath(rel));
   } else if (request.target == OutputKind::God) {
     // The ".data" folder is the addressable payload; the content header sits
     // next to it in the same content directory.
-    result->outputs.push_back(JoinPath(request.output_dir,
-                                       (request.xbox360 ? "00007000/" : "00005000/") +
-                                           container_name + ".data"));
+    result->outputs.push_back(output->DisplayPath(
+        JoinPath(request.xbox360 ? "00007000" : "00005000", container_name + ".data")));
   } else {
     for (uint32_t i = 0;; ++i) {
       std::string rel = container_name + "." + std::to_string(i + 1);
       if (extension[0] != '\0') rel += std::string(".") + extension;
-      const std::string abs = JoinPath(request.output_dir, rel);
-      if (!HostFileExists(abs)) break;
-      result->outputs.push_back(abs);
+      if (!output->Exists(rel)) break;
+      result->outputs.push_back(output->DisplayPath(rel));
     }
   }
   result->total_bytes = tree.total_file_bytes();

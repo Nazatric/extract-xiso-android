@@ -5,6 +5,8 @@
 // file structure published by the Xbox 360 homebrew community.
 #include "core/image_source.h"
 
+#include "core/platform.h"
+
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -210,22 +212,22 @@ Status XboxIsoSource::ReadSectors(uint64_t start_sector, uint32_t count, void* o
 
 // ------------------------------------------------------------------ GodSource
 Status GodSource::Open(const std::string& path, std::unique_ptr<ImageSource>* out) {
-  std::unique_ptr<GodSource> source(new GodSource());
-  source->name_ = path;
-  Status st = source->Parse();
+  std::unique_ptr<InputDir> input;
+  Status st = GetPlatform()->OpenInputDir(path, &input);
   if (!st.ok()) return st;
-  *out = std::move(source);
-  return Ok();
+  return OpenFromDir(std::move(input), path, out);
 }
 
-Status GodSource::Parse() {
-  std::string data_dir;
-  std::unique_ptr<InputDir> input = MakeHostInputDir(name_);
+Status GodSource::OpenFromDir(std::unique_ptr<InputDir> input, const std::string& display_name,
+                              std::unique_ptr<ImageSource>* out) {
+  if (input == nullptr) return Fail(Code::InvalidArgument, "no content directory");
+  std::unique_ptr<GodSource> source(new GodSource());
+  source->name_ = display_name;
   std::vector<InputDir::Entry> entries;
   Status st = input->List(&entries);
   if (!st.ok()) return st;
 
-  // Locate the DataNNNN parts (search up to three levels deep).
+  // Locate the DataNNNN parts (the listing is recursive).
   std::vector<std::string> found;
   for (const auto& e : entries) {
     if (e.is_directory) continue;
@@ -236,20 +238,22 @@ Status GodSource::Parse() {
     }
   }
   if (found.empty()) {
-    return Fail(Code::NotAnImage, "no DataNNNN files found in '" + name_ + "'");
+    return Fail(Code::NotAnImage, "no DataNNNN files found in '" + display_name + "'");
   }
   std::sort(found.begin(), found.end());
   for (const auto& rel : found) {
-    part_paths_.push_back(JoinPath(name_, rel));
-  }
-
-  for (const auto& path : part_paths_) {
     std::unique_ptr<FileReader> reader;
-    st = FileReader::OpenPath(path, &reader);
+    st = input->OpenFile(rel, &reader);
     if (!st.ok()) return st;
-    readers_.push_back(std::move(reader));
+    source->readers_.push_back(std::move(reader));
   }
+  st = source->ParseParts();
+  if (!st.ok()) return st;
+  *out = std::move(source);
+  return Ok();
+}
 
+Status GodSource::ParseParts() {
   // Total data blocks: every part holds (kDataBlocksPerPart) data blocks plus
   // one hash-table block per 204 data blocks; the final part is truncated.
   const uint64_t last_blocks = readers_.back()->size() / kBlockSize;
@@ -265,7 +269,7 @@ Status GodSource::Parse() {
   // Read the embedded XDVDFS header through the remapping.
   // The XDVDFS header lives at 0x10000 (sector 32) inside the payload.
   uint8_t header[kSectorSize * 0x21];
-  st = ReadSectors(0, 0x21, header);
+  Status st = ReadSectors(0, 0x21, header);
   if (!st.ok()) return st;
   const uint8_t* magic = header + kXisoHeaderOffset;
   if (std::memcmp(magic, kXdvdfsMagic, kXisoMagicLen) != 0) {
@@ -357,10 +361,15 @@ Status CciSource::Open(const std::string& path, std::unique_ptr<ImageSource>* ou
   std::unique_ptr<FileReader> reader;
   Status st = FileReader::OpenPath(path, &reader);
   if (!st.ok()) return st;
+  return OpenReader(std::move(reader), BaseName(path), out);
+}
+
+Status CciSource::OpenReader(std::unique_ptr<FileReader> reader, const std::string& display_name,
+                      std::unique_ptr<ImageSource>* out) {
   std::unique_ptr<CciSource> source(new CciSource());
   source->reader_ = std::move(reader);
-  source->name_ = BaseName(path);
-  st = source->Parse();
+  source->name_ = display_name;
+  Status st = source->Parse();
   if (!st.ok()) return st;
   *out = std::move(source);
   return Ok();
@@ -504,10 +513,15 @@ Status CsoSource::Open(const std::string& path, std::unique_ptr<ImageSource>* ou
   std::unique_ptr<FileReader> reader;
   Status st = FileReader::OpenPath(path, &reader);
   if (!st.ok()) return st;
+  return OpenReader(std::move(reader), BaseName(path), out);
+}
+
+Status CsoSource::OpenReader(std::unique_ptr<FileReader> reader, const std::string& display_name,
+                      std::unique_ptr<ImageSource>* out) {
   std::unique_ptr<CsoSource> source(new CsoSource());
   source->reader_ = std::move(reader);
-  source->name_ = BaseName(path);
-  st = source->Parse();
+  source->name_ = display_name;
+  Status st = source->Parse();
   if (!st.ok()) return st;
   *out = std::move(source);
   return Ok();
@@ -610,6 +624,82 @@ Status CsoSource::ReadSectors(uint64_t start_sector, uint32_t count, void* out) 
 }
 
 // ------------------------------------------------------------------ ZarSource
+namespace {
+
+// Minimal stream over a FileReader: ZArchive only seeks and reads.
+class ReaderStreamBuf : public std::streambuf {
+ public:
+  explicit ReaderStreamBuf(std::unique_ptr<FileReader> reader) : reader_(std::move(reader)) {
+    setg(nullptr, nullptr, nullptr);
+  }
+
+  pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which) override {
+    if ((which & std::ios_base::in) == 0) return pos_type(off_type(-1));
+    uint64_t base = 0;
+    if (dir == std::ios_base::cur) base = position_;
+    else if (dir == std::ios_base::end) base = reader_->size();
+    else if (dir != std::ios_base::beg) return pos_type(off_type(-1));
+    const int64_t target = static_cast<int64_t>(base) + off;
+    if (target < 0 || static_cast<uint64_t>(target) > reader_->size()) return pos_type(off_type(-1));
+    position_ = static_cast<uint64_t>(target);
+    return pos_type(static_cast<off_type>(position_));
+  }
+
+  pos_type seekpos(pos_type pos, std::ios_base::openmode which) override {
+    return seekoff(static_cast<off_type>(pos), std::ios_base::beg, which);
+  }
+
+  int_type underflow() override {
+    if (position_ >= reader_->size()) return traits_type::eof();
+    const size_t wanted = static_cast<size_t>(std::min<uint64_t>(sizeof(buffer_),
+                                                                 reader_->size() - position_));
+    size_t got = 0;
+    if (!reader_->ReadAtMost(position_, wanted, buffer_, &got).ok() || got == 0) {
+      return traits_type::eof();
+    }
+    setg(buffer_, buffer_, buffer_ + got);
+    return traits_type::to_int_type(buffer_[0]);
+  }
+
+  int_type uflow() override {
+    setg(buffer_, buffer_, buffer_);
+    return underflow();
+  }
+
+  std::streamsize xsgetn(char* out, std::streamsize count) override {
+    std::streamsize done = 0;
+    while (done < count) {
+      const int_type c = uflow();
+      if (traits_type::eq_int_type(c, traits_type::eof())) break;
+      out[done++] = static_cast<char>(traits_type::to_char_type(c));
+      ++position_;
+    }
+    return done;
+  }
+
+ private:
+  std::unique_ptr<FileReader> reader_;
+  uint64_t position_ = 0;
+  char buffer_[64 * 1024];
+};
+
+class ReaderStream : public std::istream {
+ public:
+  explicit ReaderStream(std::unique_ptr<FileReader> reader)
+      : std::istream(nullptr), buffer_(std::move(reader)) {
+    rdbuf(&buffer_);
+  }
+
+ private:
+  ReaderStreamBuf buffer_;
+};
+
+}  // namespace
+
+std::unique_ptr<std::istream> MakeReaderStream(std::unique_ptr<FileReader> reader) {
+  return std::unique_ptr<std::istream>(new ReaderStream(std::move(reader)));
+}
+
 class ZarSource::ZarReaderHolder {
  public:
   std::unique_ptr<std::istream> stream;
@@ -629,6 +719,22 @@ Status ZarSource::ValidateArchive(const std::string& path, std::string* detail) 
     if (detail) *detail = "ZArchive footer/metadata invalid";
     return Fail(Code::CorruptImage, "not a readable ZAR archive");
   }
+  return Ok();
+}
+
+Status ZarSource::OpenReader(std::unique_ptr<std::istream> stream, const std::string& display_name,
+                             std::unique_ptr<ImageSource>* out) {
+  if (stream == nullptr) return Fail(Code::NotFound, "no archive stream");
+  std::unique_ptr<ZArchiveReader> reader(ZArchiveReader::OpenFromStream(std::move(stream)));
+  if (!reader) return Fail(Code::NotAnImage, "'" + display_name + "' is not a readable ZAR archive");
+  std::unique_ptr<ZarSource> source(new ZarSource());
+  source->path_ = display_name;
+  source->name_ = BaseName(display_name);
+  source->holder_ = std::make_shared<ZarReaderHolder>();
+  source->holder_->reader = std::move(reader);
+  Status st = source->ParseEntries();
+  if (!st.ok()) return st;
+  *out = std::move(source);
   return Ok();
 }
 
@@ -688,6 +794,11 @@ Status ZarSource::Parse() {
   holder_ = std::make_shared<ZarReaderHolder>();
   holder_->reader = std::move(reader);
 
+  return ParseEntries();
+}
+
+// Resolves the stored disc image inside an already opened archive.
+Status ZarSource::ParseEntries() {
   // Find the stored disc image (prefer "game.iso", then any *.iso).
   std::vector<std::string> files;
   Status st = ListEntries(&files, nullptr);
@@ -760,11 +871,20 @@ Status ZarSource::ReadSectors(uint64_t start_sector, uint32_t count, void* out) 
 Status OpenImage(const std::string& path, std::unique_ptr<ImageSource>* out) {
   const Format detected = DetectFormatFromPath(path);
   switch (detected) {
-    case Format::Cci: return CciSource::Open(path, out);
-    case Format::Cso: return CsoSource::Open(path, out);
-    case Format::Zar: return ZarSource::Open(path, out);
-    case Format::God: return GodSource::Open(path, out);
-    case Format::XboxIso: return XboxIsoSource::Open(path, out);
+    case Format::Cci:
+    case Format::Cso:
+    case Format::XboxIso: {
+      std::unique_ptr<FileReader> reader;
+      Status st = GetPlatform()->OpenReader(path, &reader);
+      if (!st.ok()) return st;
+      if (detected == Format::Cci) return CciSource::OpenReader(std::move(reader), BaseName(path), out);
+      if (detected == Format::Cso) return CsoSource::OpenReader(std::move(reader), BaseName(path), out);
+      return XboxIsoSource::OpenReader(std::move(reader), out);
+    }
+    case Format::Zar:
+    case Format::God:
+      // Containers that own an internal file table resolve their own readers.
+      return OpenContainer(path, detected, out);
     case Format::Folder:
       return Fail(Code::UnsupportedFormat,
                   "'" + path + "' is an extracted game folder, not a disc image");
@@ -776,7 +896,7 @@ Status OpenImage(const std::string& path, std::unique_ptr<ImageSource>* out) {
 Format DetectFormatFromPath(const std::string& path) {
   {
     std::unique_ptr<FileReader> reader;
-    if (FileReader::OpenPath(path, &reader).ok()) {
+    if (GetPlatform()->OpenReader(path, &reader).ok()) {
       uint8_t magic[16] = {0};
       size_t got = 0;
       if (reader->ReadAtMost(0, sizeof(magic), magic, &got).ok() && got >= 4) {
@@ -800,9 +920,10 @@ Format DetectFormatFromPath(const std::string& path) {
     }
   }
 
-  std::unique_ptr<InputDir> dir = MakeHostInputDir(path);
+  std::unique_ptr<InputDir> dir;
   std::vector<InputDir::Entry> entries;
-  if (dir->List(&entries).ok() && !entries.empty()) {
+  if (GetPlatform()->OpenInputDir(path, &dir).ok() && dir->List(&entries).ok() &&
+      !entries.empty()) {
     bool has_data = false;
     bool has_xex = false;
     for (const auto& e : entries) {
@@ -817,6 +938,18 @@ Format DetectFormatFromPath(const std::string& path) {
   return Format::Unknown;
 }
 
+Status OpenContainer(const std::string& path, Format format, std::unique_ptr<ImageSource>* out) {
+  if (format == Format::God) return GodSource::Open(path, out);
+  if (format != Format::Zar) return Fail(Code::Internal, "not a container format");
+  // ZArchive reads through an std::istream; SAF documents are exposed through
+  // a file descriptor, so materialise the reader first.
+  std::unique_ptr<FileReader> reader;
+  Status st = GetPlatform()->OpenReader(path, &reader);
+  if (!st.ok()) return st;
+  std::unique_ptr<std::istream> stream = MakeReaderStream(std::move(reader));
+  return ZarSource::OpenReader(std::move(stream), path, out);
+}
+
 Status ProbeImage(const std::string& path, ImageProbe* out) {
   *out = ImageProbe();
   const Format format = DetectFormatFromPath(path);
@@ -824,9 +957,14 @@ Status ProbeImage(const std::string& path, ImageProbe* out) {
   out->name = BaseName(path);
 
   if (format == Format::Folder) {
-    std::unique_ptr<InputDir> dir = MakeHostInputDir(path);
+    std::unique_ptr<InputDir> dir;
+    Status st = GetPlatform()->OpenInputDir(path, &dir);
+    if (!st.ok()) {
+      out->error = st.message;
+      return st;
+    }
     std::vector<InputDir::Entry> entries;
-    Status st = dir->List(&entries);
+    st = dir->List(&entries);
     if (!st.ok()) {
       out->error = st.message;
       return st;

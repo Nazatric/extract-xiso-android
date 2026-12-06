@@ -165,15 +165,18 @@ class CciWriter : public ImageWriter {
   }
 
   Status Verify(OutputDir* output) override {
-    const std::string path = JoinPath(output->Describe(), base_name_ + ".1.cci");
+    const std::string rel = base_name_ + ".1.cci";
     std::string detail;
     std::unique_ptr<FileReader> reader;
-    Status st = FileReader::OpenPath(path, &reader);
+    Status st = output->OpenReader(rel, &reader);
     if (!st.ok()) return Fail(Code::VerificationFailed, "cannot reopen the CCI: " + st.message);
     st = CciSource::ValidateHeader(reader.get(), &detail);
     if (!st.ok()) return Fail(Code::VerificationFailed, "CCI header invalid: " + detail);
     std::unique_ptr<ImageSource> source;
-    st = CciSource::Open(path, &source);
+    std::unique_ptr<FileReader> payload;
+    st = output->OpenReader(rel, &payload);
+    if (!st.ok()) return Fail(Code::VerificationFailed, "cannot reopen the CCI: " + st.message);
+    st = CciSource::OpenReader(std::move(payload), rel, &source);
     if (!st.ok()) return Fail(Code::VerificationFailed, "CCI index invalid: " + st.message);
     // Decompress the first and last blocks to prove the payload is readable.
     uint8_t sector[kSectorSize];
@@ -300,15 +303,18 @@ class CsoWriter : public ImageWriter {
   }
 
   Status Verify(OutputDir* output) override {
-    const std::string path = JoinPath(output->Describe(), base_name_ + ".1.cso");
+    const std::string rel = base_name_ + ".1.cso";
     std::string detail;
     std::unique_ptr<FileReader> reader;
-    Status st = FileReader::OpenPath(path, &reader);
+    Status st = output->OpenReader(rel, &reader);
     if (!st.ok()) return Fail(Code::VerificationFailed, "cannot reopen the CSO: " + st.message);
     st = CsoSource::ValidateHeader(reader.get(), &detail);
     if (!st.ok()) return Fail(Code::VerificationFailed, "CSO header invalid: " + detail);
     std::unique_ptr<ImageSource> source;
-    st = CsoSource::Open(path, &source);
+    std::unique_ptr<FileReader> payload;
+    st = output->OpenReader(rel, &payload);
+    if (!st.ok()) return Fail(Code::VerificationFailed, "cannot reopen the CSO: " + st.message);
+    st = CsoSource::OpenReader(std::move(payload), rel, &source);
     if (!st.ok()) return Fail(Code::VerificationFailed, "CSO index invalid: " + st.message);
     uint8_t sector[kSectorSize];
     st = source->ReadAt(kXisoHeaderOffset, kXisoMagicLen, sector);
