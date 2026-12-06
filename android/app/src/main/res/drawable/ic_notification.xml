@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: monochrome, 24dp, matches the launcher glyph family. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="?android:attr/colorControlNormal">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,3h10l6,6v12H4V3zM13,4.5V10h5.5L13,4.5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,12h10v1.6H7V12zM7,15.2h10v1.6H7V15.2z" />
+</vector>

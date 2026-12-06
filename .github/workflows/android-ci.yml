@@ -1,0 +1,146 @@
+name: Android CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native engine (host tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S native -B build-native -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXISO_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build-native --parallel "$(nproc)"
+
+      - name: Round-trip and safety tests
+        run: ctest --test-dir build-native --output-on-failure
+
+      - name: Sanitizer build
+        run: |
+          cmake -S native -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DXISO_BUILD_TESTS=ON \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build-asan --parallel "$(nproc)"
+
+      - name: Sanitizer run
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./build-asan/xiso_tests
+
+  android:
+    name: Android build, tests and lint
+    runs-on: ubuntu-24.04
+    needs: native
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0 cmake;3.22.1 ndk;27.2.12479018"
+
+      - name: Accept SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Make the wrapper executable
+        run: chmod +x android/gradlew
+
+      - name: Show toolchain
+        working-directory: android
+        run: |
+          java -version
+          ./gradlew --version
+
+      - name: Cache CMake build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            android/app/.cxx
+          key: cxx-${{ runner.os }}-${{ hashFiles('native/**', 'android/app/build.gradle.kts') }}
+          restore-keys: cxx-${{ runner.os }}-
+
+      - name: Unit tests
+        working-directory: android
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Lint
+        working-directory: android
+        run: ./gradlew --no-daemon lintDebug
+
+      - name: Assemble release APKs
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon :app:assembleArm64Release :app:assembleUniversalRelease
+
+      - name: Collect APKs
+        run: |
+          mkdir -p artifacts
+          find android/app/build/outputs/apk -name '*.apk' -print
+          ARM64=$(find android/app/build/outputs/apk/arm64/release -name '*.apk' | head -n 1)
+          UNIVERSAL=$(find android/app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)
+          test -n "$ARM64" || { echo "arm64 APK missing"; exit 1; }
+          test -n "$UNIVERSAL" || { echo "universal APK missing"; exit 1; }
+          cp "$ARM64" artifacts/extract-xiso-android-arm64-v8a.apk
+          cp "$UNIVERSAL" artifacts/extract-xiso-android-universal.apk
+          ls -l artifacts
+
+      - name: APK size summary
+        run: |
+          {
+            echo "### APK sizes"
+            echo ""
+            echo "| Artifact | Size |"
+            echo "| --- | --- |"
+            for f in artifacts/*.apk; do
+              echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload arm64-v8a APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: extract-xiso-android-arm64-v8a.apk
+          path: artifacts/extract-xiso-android-arm64-v8a.apk
+          if-no-files-found: error
+
+      - name: Upload universal APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: extract-xiso-android-universal.apk
+          path: artifacts/extract-xiso-android-universal.apk
+          if-no-files-found: error
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/tests/**
+            android/app/build/reports/lint-results-*.html
+          if-no-files-found: ignore
+          retention-days: 7

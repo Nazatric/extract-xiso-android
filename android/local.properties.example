@@ -1,0 +1,4 @@
+# Copy to local.properties for a local build; CI passes these through the
+# ANDROID_SDK_ROOT / ANDROID_NDK_ROOT environment variables instead.
+sdk.dir=/path/to/android-sdk
+ndk.dir=/path/to/android-ndk

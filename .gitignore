@@ -1,1 +1,20 @@
+# Native build products
 build/
+*.o
+*.so
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/**/build/
+android/app/.cxx/
+*.apk
+*.aab
+*.keystore
+android/.kotlin/
+.kotlin/
+
+# IDE and OS noise
+.idea/
+*.iml
+.DS_Store

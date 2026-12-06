@@ -59,8 +59,20 @@ else()
 endif()
 
 if(XISO_JNI)
-  add_library(xiso_jni SHARED ${CMAKE_CURRENT_SOURCE_DIR}/src/jni/xiso_jni.cpp)
-  target_link_libraries(xiso_jni PRIVATE xiso_engine)
+  # Android-only: SAF platform backend + JNI surface.  Built as a shared
+  # library that the APK loads as libxiso_engine.so.
+  add_library(xiso_jni SHARED
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/android/android_platform.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/android/xiso_jni.cpp
+  )
+  target_link_libraries(xiso_jni PRIVATE xiso_engine log)
+  target_link_options(xiso_jni PRIVATE
+    -Wl,--gc-sections
+    -Wl,--exclude-libs,ALL
+    -Wl,-z,max-page-size=16384
+    -Wl,--build-id=sha1
+  )
+  target_compile_options(xiso_jni PRIVATE -O3 -fvisibility=hidden -ffunction-sections -fdata-sections)
   set_target_properties(xiso_jni PROPERTIES OUTPUT_NAME "xiso_engine")
 endif()
 
