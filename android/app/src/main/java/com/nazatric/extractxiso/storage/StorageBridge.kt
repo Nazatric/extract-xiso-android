@@ -73,7 +73,7 @@ class StorageBridge(context: Context) {
         return descriptor.detachFd()
     }
 
-    private fun createDocument(treeUri: String, path: String, sizeHint: Long): Int {
+    private fun createDocument(treeUri: String, path: String): Int {
         val tree = Uri.parse(treeUri)
         val parentPath = path.substringBeforeLast('/', "")
         val name = path.substringAfterLast('/')
@@ -92,13 +92,6 @@ class StorageBridge(context: Context) {
             name,
         ) ?: return -1
         val descriptor = resolver.openFileDescriptor(created, "rw") ?: return -1
-        if (sizeHint > 0) {
-            runCatching {
-                // Give the provider a chance to reserve the space up front so a
-                // long conversion fails fast instead of halfway through.
-                descriptor.setLength(sizeHint)
-            }
-        }
         return descriptor.detachFd()
     }
 

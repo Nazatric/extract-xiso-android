@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -78,12 +80,13 @@ fun ExtractXisoApp(
         onRouteChange(Route.Main)
     }
 
+    // MaterialTheme.motionScheme is composable, and transitionSpec is not, so
+    // the two specs are resolved here and captured by the transition.
+    val enterSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val exitSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = route,
-        transitionSpec = {
-            fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) togetherWith
-                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
-        },
+        transitionSpec = { fadeIn(enterSpec) togetherWith fadeOut(exitSpec) },
         label = "route",
     ) { target ->
         when (target) {
@@ -198,7 +201,7 @@ fun SimpleTopBar(
                     .semantics { contentDescription = "Back" },
             ) {
                 Icon(
-                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = null,
                 )
             }

@@ -20,7 +20,6 @@ import com.nazatric.extractxiso.core.MainViewModel
 import com.nazatric.extractxiso.core.SettingsViewModel
 import com.nazatric.extractxiso.core.SourceSelection
 import com.nazatric.extractxiso.ui.ExtractXisoApp
-import com.nazatric.extractxiso.ui.Navigator
 import com.nazatric.extractxiso.ui.Route
 import com.nazatric.extractxiso.ui.theme.ExtractXisoTheme
 import kotlinx.coroutines.launch
@@ -139,24 +138,22 @@ class MainActivity : ComponentActivity() {
             val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
 
             ExtractXisoTheme(settings = settings) {
-                Navigator(route = route, onRouteChange = { route = it }) {
-                    ExtractXisoApp(
-                        route = route,
-                        onRouteChange = { route = it },
-                        ui = ui,
-                        queue = queue,
-                        running = running,
-                        viewModel = viewModel,
-                        settingsViewModel = settingsViewModel,
-                        settings = settings,
-                        onPickImage = { pickImage.launch(arrayOf("*/*")) },
-                        onPickManyImages = { pickManyImages.launch(arrayOf("*/*")) },
-                        onPickFolderSource = { pickFolderSource.launch(null) },
-                        onPickDestination = { pickDestination.launch(null) },
-                        onStartQueue = { viewModel.startQueue() },
-                        onCancelQueue = { viewModel.cancel() },
-                    )
-                }
+                ExtractXisoApp(
+                    route = route,
+                    onRouteChange = { route = it },
+                    ui = ui,
+                    queue = queue,
+                    running = running,
+                    viewModel = viewModel,
+                    settingsViewModel = settingsViewModel,
+                    settings = settings,
+                    onPickImage = { pickImage.launch(arrayOf("*/*")) },
+                    onPickManyImages = { pickManyImages.launch(arrayOf("*/*")) },
+                    onPickFolderSource = { pickFolderSource.launch(null) },
+                    onPickDestination = { pickDestination.launch(null) },
+                    onStartQueue = { viewModel.startQueue() },
+                    onCancelQueue = { viewModel.cancel() },
+                )
             }
         }
     }
