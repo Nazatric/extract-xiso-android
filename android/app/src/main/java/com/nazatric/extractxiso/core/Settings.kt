@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -35,9 +34,8 @@ data class AppSettings(
     val verifyAfterWrite: Boolean = true,
     val scrubUnusedSpace: Boolean = true,
     val skipSystemUpdate: Boolean = false,
-    val keepSystemUpdate: Boolean = true,
-    val lastSourceUri: String = "",
-    val jobsCompleted: Long = 0,
+    /** System update folder is kept unless the user asked to skip it. */
+    val keepSystemUpdate: Boolean get() = !skipSystemUpdate
 )
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -54,8 +52,6 @@ private object Keys {
     val verify = booleanPreferencesKey("verify_after_write")
     val scrub = booleanPreferencesKey("scrub_unused_space")
     val skipSystemUpdate = booleanPreferencesKey("skip_system_update")
-    val lastSourceUri = stringPreferencesKey("last_source_uri")
-    val jobsCompleted = longPreferencesKey("jobs_completed")
 }
 
 class SettingsRepository(context: Context) {
@@ -80,9 +76,6 @@ class SettingsRepository(context: Context) {
                 verifyAfterWrite = preferences[Keys.verify] ?: true,
                 scrubUnusedSpace = preferences[Keys.scrub] ?: true,
                 skipSystemUpdate = preferences[Keys.skipSystemUpdate] ?: false,
-                keepSystemUpdate = !(preferences[Keys.skipSystemUpdate] ?: false),
-                lastSourceUri = preferences[Keys.lastSourceUri].orEmpty(),
-                jobsCompleted = preferences[Keys.jobsCompleted] ?: 0L,
             )
         }
 
@@ -108,12 +101,6 @@ class SettingsRepository(context: Context) {
     suspend fun setScrub(enabled: Boolean) = edit { it[Keys.scrub] = enabled }
 
     suspend fun setSkipSystemUpdate(skip: Boolean) = edit { it[Keys.skipSystemUpdate] = skip }
-
-    suspend fun setLastSource(uri: String) = edit { it[Keys.lastSourceUri] = uri }
-
-    suspend fun recordCompletedJob() = edit {
-        it[Keys.jobsCompleted] = (it[Keys.jobsCompleted] ?: 0L) + 1L
-    }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         store.edit { preferences -> block(preferences) }

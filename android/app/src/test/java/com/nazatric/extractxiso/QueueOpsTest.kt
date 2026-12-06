@@ -9,7 +9,6 @@ import com.nazatric.extractxiso.core.QueueOps
 import com.nazatric.extractxiso.core.QueueStatus
 import com.nazatric.extractxiso.core.SourceSelection
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -85,13 +84,6 @@ class QueueOpsTest {
             item("c", status = QueueStatus.Failed),
         )
         assertEquals(listOf("b"), QueueOps.clearFinished(queue).map { it.id })
-    }
-
-    @Test
-    fun `nextWaiting returns the head of the queue`() {
-        val queue = listOf(item("a", status = QueueStatus.Done), item("b"), item("c"))
-        assertEquals("b", QueueOps.nextWaiting(queue)?.id)
-        assertNull(QueueOps.nextWaiting(listOf(item("a", status = QueueStatus.Done))))
     }
 
     @Test

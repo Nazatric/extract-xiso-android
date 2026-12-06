@@ -12,6 +12,10 @@ import com.nazatric.extractxiso.storage.StorageBridge
  */
 object OutputResolver {
 
+    /**
+     * The item to run, already carrying the base name that was chosen: a renamed
+     * job must be executed under its new name, not only reported with it.
+     */
     data class Result(
         val item: QueueItem,
         val baseName: String,
@@ -61,7 +65,8 @@ object OutputResolver {
                     item.baseName,
                     error = "Could not find a free name in the destination",
                 )
-                Result(item, "${item.baseName} ($suffix)")
+                val renamed = "${item.baseName} ($suffix)"
+                Result(item.copy(baseName = renamed), renamed)
             }
         }
     }

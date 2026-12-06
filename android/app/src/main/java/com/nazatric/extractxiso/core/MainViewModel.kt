@@ -33,7 +33,6 @@ data class MainUiState(
     val advancedExpanded: Boolean = false,
     val queueExpanded: Boolean = true,
     val message: String? = null,
-    val pickingSource: Boolean = false,
 ) {
     val canStart: Boolean
         get() = source != null && destination != null && target != null
@@ -94,10 +93,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     "$sourceKind · ${probe.fileCount} files · ${formatBytes(probe.totalBytes)}"
                 },
-                pickingSource = false,
             )
             refreshEstimate()
-            settingsRepository.setLastSource(selection.uri)
         }
     }
 
@@ -212,10 +209,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _ui.value = _ui.value.copy(message = null)
     }
 
-    fun setPickingSource(picking: Boolean) {
-        _ui.value = _ui.value.copy(pickingSource = picking)
-    }
-
     // ------------------------------------------------------------------ queue
 
     fun enqueueCurrent(): Boolean {
@@ -285,14 +278,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearFinished() = JobController.clearFinished()
 
-    fun cancelAll() = JobController.requestCancel()
-
     fun cancel() {
         JobController.requestCancel()
         ConversionServiceLauncher.cancel(getApplication())
     }
-
-    fun hasWaiting(): Boolean = JobController.queueSnapshot().any { it.status == QueueStatus.Waiting }
 
     fun onExternalUri(uri: String, displayName: String?) {
         val name = displayName ?: uri.substringAfterLast('/')

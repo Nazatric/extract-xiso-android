@@ -6,21 +6,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 /**
  * The queue survives process death (the service keeps running, and if the
  * system reclaims it the items are restored with their last known state).
  *
- * Persistence is a small JSON file in the app's private storage; no image data
- * is ever stored here, only selection metadata.
+ * Persistence is a small line-oriented text file in the app's private storage;
+ * no image data is ever stored here, only selection metadata.
  */
 class QueueRepository(private val file: File) {
 
     /** Production entry point: the queue lives in the app's private files. */
-    constructor(context: Context) : this(File(context.applicationContext.filesDir, "queue.json"))
+    constructor(context: Context) : this(File(context.applicationContext.filesDir, QUEUE_FILE_NAME))
 
     private val _items = MutableStateFlow<List<QueueItem>>(emptyList())
     val items: StateFlow<List<QueueItem>> = _items.asStateFlow()
@@ -48,90 +47,116 @@ class QueueRepository(private val file: File) {
         persist(items)
     }
 
-    fun updateInMemory(transform: (List<QueueItem>) -> List<QueueItem>) {
-        _items.value = transform(_items.value)
-    }
-
-    fun snapshotText(): String = serialize(_items.value)
-
     private suspend fun persist(items: List<QueueItem>) = withContext(Dispatchers.IO) {
         runCatching { file.writeText(serialize(items)) }
         Unit
     }
 
-    private fun serialize(items: List<QueueItem>): String {
-        val array = JSONArray()
+    // The format is a small line-oriented text file rather than org.json: the
+    // Android JSON stub throws on a plain JVM, which would make the persistence
+    // untestable off-device, and this needs no escaping because every field is
+    // either a simple token or a URI with its newlines removed.
+    private fun serialize(items: List<QueueItem>): String = buildString {
+        append(FORMAT_HEADER)
+        append('\n')
         for (item in items) {
-            val json = JSONObject()
-            json.put("id", item.id)
-            json.put("sourceUri", item.source.uri)
-            json.put("sourceName", item.source.displayName)
-            json.put("sourceIsFolder", item.source is SourceSelection.Folder)
-            json.put("destinationUri", item.destination.uri)
-            json.put("destinationName", item.destination.displayName)
-            json.put("target", item.target.code)
-            json.put("baseName", item.baseName)
-            json.put("compression", item.compression.code)
-            json.put("split", item.split)
-            json.put("parts", item.parts)
-            json.put("scrub", item.scrub)
-            json.put("skipSystemUpdate", item.skipSystemUpdate)
-            json.put("verify", item.verify)
-            json.put("xbox360", item.xbox360)
-            json.put("overwrite", item.overwrite.name)
-            json.put("status", item.status.name)
-            json.put("message", item.message)
-            val outputs = JSONArray()
-            item.outputs.forEach(outputs::put)
-            json.put("outputs", outputs)
-            array.put(json)
+            append("item\n")
+            appendField("id", item.id)
+            appendField("sourceUri", item.source.uri)
+            appendField("sourceName", item.source.displayName)
+            appendField("sourceIsFolder", if (item.source is SourceSelection.Folder) "1" else "0")
+            appendField("destinationUri", item.destination.uri)
+            appendField("destinationName", item.destination.displayName)
+            appendField("target", item.target.code.toString())
+            appendField("baseName", item.baseName)
+            appendField("compression", item.compression.code.toString())
+            appendField("split", if (item.split) "1" else "0")
+            appendField("parts", item.parts.toString())
+            appendField("scrub", if (item.scrub) "1" else "0")
+            appendField("skipSystemUpdate", if (item.skipSystemUpdate) "1" else "0")
+            appendField("verify", if (item.verify) "1" else "0")
+            appendField("xbox360", if (item.xbox360) "1" else "0")
+            appendField("overwrite", item.overwrite.name)
+            appendField("status", item.status.name)
+            appendField("message", item.message)
+            for (output in item.outputs) appendField("output", output)
         }
-        return array.toString()
+    }
+
+    private fun StringBuilder.appendField(key: String, value: String) {
+        append(key)
+        append('=')
+        append(value.replace('\n', ' ').replace('\r', ' '))
+        append('\n')
     }
 
     private fun parse(text: String): List<QueueItem> {
-        if (text.isBlank()) return emptyList()
-        val array = JSONArray(text)
-        val out = ArrayList<QueueItem>(array.length())
-        for (i in 0 until array.length()) {
-            val json = array.getJSONObject(i)
-            val source = if (json.optBoolean("sourceIsFolder")) {
-                SourceSelection.Folder(json.optString("sourceUri"), json.optString("sourceName"))
-            } else {
-                SourceSelection.Document(json.optString("sourceUri"), json.optString("sourceName"))
-            }
-            val outputs = json.optJSONArray("outputs")
-            val outputList = buildList {
-                if (outputs != null) {
-                    for (index in 0 until outputs.length()) add(outputs.optString(index))
-                }
-            }
+        // Anything that is not our header is a foreign or corrupt file; the
+        // caller treats that as an empty queue rather than crashing.
+        if (!text.startsWith(FORMAT_HEADER)) return emptyList()
+        val out = ArrayList<QueueItem>()
+        var fields: MutableMap<String, String>? = null
+        var outputs: MutableList<String>? = null
+
+        fun flush() {
+            val values = fields ?: return
+            val uri = values["sourceUri"] ?: return
+            val name = values["sourceName"].orEmpty()
             out.add(
                 QueueItem(
-                    id = json.optString("id", java.util.UUID.randomUUID().toString()),
-                    source = source,
+                    id = values["id"].orEmpty().ifEmpty { UUID.randomUUID().toString() },
+                    source = if (values["sourceIsFolder"] == "1") {
+                        SourceSelection.Folder(uri, name)
+                    } else {
+                        SourceSelection.Document(uri, name)
+                    },
                     destination = DestinationSelection(
-                        json.optString("destinationUri"),
-                        json.optString("destinationName"),
+                        values["destinationUri"].orEmpty(),
+                        values["destinationName"].orEmpty(),
                     ),
-                    target = OutputKind.fromCode(json.optInt("target", OutputKind.Iso.code)),
-                    baseName = json.optString("baseName", "game"),
-                    compression = CompressionLevel.fromCode(json.optInt("compression", 2)),
-                    split = json.optBoolean("split", false),
-                    parts = json.optInt("parts", 1).coerceAtLeast(1),
-                    scrub = json.optBoolean("scrub", true),
-                    skipSystemUpdate = json.optBoolean("skipSystemUpdate", false),
-                    verify = json.optBoolean("verify", true),
-                    xbox360 = json.optBoolean("xbox360", true),
-                    overwrite = OverwritePolicy.fromName(json.optString("overwrite")),
-                    status = runCatching {
-                        QueueStatus.valueOf(json.optString("status", QueueStatus.Waiting.name))
-                    }.getOrDefault(QueueStatus.Waiting),
-                    message = json.optString("message", ""),
-                    outputs = outputList,
+                    target = OutputKind.fromCode(values["target"]?.toIntOrNull() ?: OutputKind.Iso.code),
+                    baseName = values["baseName"].orEmpty().ifEmpty { "game" },
+                    compression = CompressionLevel.fromCode(
+                        values["compression"]?.toIntOrNull() ?: CompressionLevel.Balanced.code,
+                    ),
+                    split = values["split"] == "1",
+                    parts = (values["parts"]?.toIntOrNull() ?: 1).coerceAtLeast(1),
+                    scrub = values["scrub"] != "0",
+                    skipSystemUpdate = values["skipSystemUpdate"] == "1",
+                    verify = values["verify"] != "0",
+                    xbox360 = values["xbox360"] != "0",
+                    overwrite = OverwritePolicy.fromName(values["overwrite"]),
+                    status = QueueStatus.entries.firstOrNull { it.name == values["status"] }
+                        ?: QueueStatus.Waiting,
+                    message = values["message"].orEmpty(),
+                    outputs = outputs?.toList().orEmpty(),
                 ),
             )
         }
+
+        for (line in text.lineSequence()) {
+            when {
+                line == "item" -> {
+                    flush()
+                    fields = LinkedHashMap()
+                    outputs = ArrayList()
+                }
+                line.isEmpty() || line == FORMAT_HEADER -> Unit
+                line.contains('=') -> {
+                    // A field line belongs to the current item; output lines can
+                    // repeat, ordinary keys are last-one-wins.
+                    val current = fields ?: continue
+                    val key = line.substringBefore('=')
+                    val value = line.substringAfter('=')
+                    if (key == "output") outputs?.add(value) else current[key] = value
+                }
+            }
+        }
+        flush()
         return out
     }
-}
+
+    companion object {
+        private const val FORMAT_HEADER = "extract-xiso queue 1"
+        const val QUEUE_FILE_NAME = "queue.txt"
+    }

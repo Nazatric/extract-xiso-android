@@ -265,15 +265,6 @@ class StorageBridge(context: Context) {
         return 0L
     }
 
-    @Suppress("unused")
-    fun takePersistablePermission(intent: Intent) {
-        val flags = intent.flags and
-            (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        intent.data?.let { uri ->
-            runCatching { resolver.takePersistableUriPermission(uri, flags) }
-        }
-    }
-
     private companion object {
         const val TAG = "StorageBridge"
 

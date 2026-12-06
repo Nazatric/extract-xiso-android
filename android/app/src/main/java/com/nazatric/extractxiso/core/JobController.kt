@@ -40,8 +40,6 @@ object JobController {
     @Volatile
     private var cancelRequested = false
 
-    fun isCancellationRequested(): Boolean = cancelRequested
-
     /** Set by the service so progress updates refresh the notification. */
     var onChange: (() -> Unit)? = null
 
@@ -97,10 +95,6 @@ object JobController {
     /** Clears a stale flag (a new process has no jobs to cancel). */
     fun clearCancellation() {
         cancelRequested = false
-    }
-
-    fun clearError() {
-        _lastError.value = null
     }
 
     fun update(id: String, transform: (QueueItem) -> QueueItem) {
@@ -187,7 +181,8 @@ object JobController {
             return
         }
 
-        val prepared = resolved.item.copy(baseName = resolved.baseName)
+        // resolve() has already put the chosen base name on the item.
+        val prepared = resolved.item
         val outputs = Array(8) { "" }
         val verification = arrayOf("")
 

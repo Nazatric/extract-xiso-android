@@ -11,7 +11,6 @@ import com.nazatric.extractxiso.core.SourceSelection
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,7 +28,7 @@ class QueueRepositoryTest {
     // A path that does not exist yet, like the app's own queue file on first
     // launch: the repository must create it, not require it.
     private fun repository(): QueueRepository =
-        QueueRepository(File(folder.root, "queue.json"))
+        QueueRepository(File(folder.root, QueueRepository.QUEUE_FILE_NAME))
 
     private fun documentItem(name: String) = QueueItem(
         id = name,
@@ -106,6 +105,24 @@ class QueueRepositoryTest {
     }
 
     @Test
+    fun `text fields with separators survive the round trip`() = runTest {
+        val repo = repository()
+        val awkward = documentItem("a").copy(
+            message = "failed: 50% done\nsecond line = with equals",
+            outputs = listOf("a.1.iso", "nested/dir/a.2.iso"),
+            parts = 3,
+            split = true,
+        )
+        repo.replace(listOf(awkward))
+        val reloaded = repository()
+        reloaded.load()
+        val restored = reloaded.items.value.single()
+        assertEquals(3, restored.parts)
+        assertEquals(listOf("a.1.iso", "nested/dir/a.2.iso"), restored.outputs)
+        assertTrue(restored.message.contains("50% done"))
+    }
+
+    @Test
     fun `missing file loads an empty queue`() = runTest {
         val repo = repository()
         assertTrue(repo.items.value.isEmpty())
@@ -115,7 +132,7 @@ class QueueRepositoryTest {
 
     @Test
     fun `corrupt file loads an empty queue instead of crashing`() = runTest {
-        val file = File(folder.root, "queue.json")
+        val file = File(folder.root, QueueRepository.QUEUE_FILE_NAME)
         file.writeText("{not json")
         val repo = QueueRepository(file)
         repo.load()
@@ -123,17 +140,13 @@ class QueueRepositoryTest {
     }
 
     @Test
-    fun `in memory updates are not persisted until replace`() = runTest {
+    fun `every replace is on disk for the next process`() = runTest {
         val repo = repository()
-        val item = documentItem("a")
-        repo.replace(listOf(item))
+        repo.replace(listOf(documentItem("a")))
+        repo.replace(listOf(documentItem("a"), documentItem("b")))
+
         val reloaded = repository()
         reloaded.load()
-        assertFalse(reloaded.items.value.isEmpty())
-
-        repo.updateInMemory { listOf(item.copy(id = "z")) }
-        val third = repository()
-        third.load()
-        assertEquals(listOf("a"), third.items.value.map { it.id })
+        assertEquals(listOf("a", "b"), reloaded.items.value.map { it.id })
     }
 }

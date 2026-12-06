@@ -53,6 +53,7 @@ class OutputResolverTest {
         val original = item(OutputKind.Iso, OverwritePolicy.Rename)
         val result = OutputResolver.resolve(original)
         assertEquals("game (2)", result.item.baseName)
+        assertEquals("game (2)", result.baseName)
         assertEquals(original.id, result.item.id)
     }
 

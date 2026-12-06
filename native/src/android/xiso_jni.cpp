@@ -147,11 +147,6 @@ xiso::JobRequest ReadJobSpec(JNIEnv* env, jobject spec) {
 extern "C" {
 
 JNIEXPORT jstring JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeVersion(JNIEnv* env, jobject) {
-  return ToJString(env, xiso_version());
-}
-
-JNIEXPORT jstring JNICALL
 Java_com_nazatric_extractxiso_core_NativeEngine_nativeBuildInfo(JNIEnv* env, jobject) {
   return ToJString(env, xiso_build_info());
 }
@@ -167,15 +162,6 @@ Java_com_nazatric_extractxiso_core_NativeEngine_installStorageBridge(JNIEnv* env
   // Keep the platform alive for the life of the process and publish it.
   g_platform = std::move(platform);
   xiso::SetPlatform(g_platform.get());
-  return JNI_TRUE;
-}
-
-// Registered by the Kotlin storage layer; every uri the engine sees is then a
-// SAF document/tree id rather than a filesystem path.
-JNIEXPORT jboolean JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_installHostPlatform(JNIEnv*, jobject) {
-  g_platform.reset();
-  xiso::SetPlatform(nullptr);
   return JNI_TRUE;
 }
 
@@ -262,24 +248,6 @@ Java_com_nazatric_extractxiso_core_NativeEngine_nativeEstimate(JNIEnv* env, jobj
     env->SetIntArrayRegion(out_parts, 0, 1, &value);
   }
   return static_cast<jlong>(needed);
-}
-
-JNIEXPORT jstring JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeListFiles(JNIEnv* env, jobject, jstring uri) {
-  const std::string path = ToString(env, uri);
-  std::vector<char> buffer(256 * 1024);
-  size_t written = 0;
-  const int code = xiso_list_files(path.c_str(), buffer.data(), buffer.size(), &written);
-  if (code != XISO_OK) return nullptr;
-  return ToJString(env, std::string(buffer.data(), written));
-}
-
-JNIEXPORT jboolean JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeIsSupported(JNIEnv*, jobject, jint source,
-                                                                  jint target) {
-  return xiso_is_conversion_supported(static_cast<int>(source), static_cast<int>(target))
-             ? JNI_TRUE
-             : JNI_FALSE;
 }
 
 }  // extern "C"

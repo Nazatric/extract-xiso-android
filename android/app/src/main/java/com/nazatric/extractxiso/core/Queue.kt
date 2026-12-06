@@ -119,20 +119,6 @@ object QueueOps {
 
     fun clearFinished(items: List<QueueItem>): List<QueueItem> = items.filterNot { it.isTerminal }
 
-    fun nextWaiting(items: List<QueueItem>): QueueItem? =
-        items.firstOrNull { it.status == QueueStatus.Waiting }
-
-    fun pendingCount(items: List<QueueItem>): Int =
-        items.count { it.status == QueueStatus.Waiting || it.status == QueueStatus.Running }
-
-    fun progressOf(items: List<QueueItem>): Float {
-        if (items.isEmpty()) return 0f
-        val running = items.firstOrNull { it.status == QueueStatus.Running || it.status == QueueStatus.Verifying }
-        if (running != null) return running.progress
-        val done = items.count { it.status == QueueStatus.Done || it.status == QueueStatus.Skipped }
-        return done.toFloat() / items.size
-    }
-
     /** Human readable "3 of 7" summary for the collapsed queue header. */
     fun summary(items: List<QueueItem>): String {
         if (items.isEmpty()) return "Nothing queued"
