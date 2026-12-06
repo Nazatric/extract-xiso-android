@@ -95,7 +95,7 @@ jobs:
 
       - name: Lint
         working-directory: android
-        run: ./gradlew --no-daemon lintDebug
+        run: ./gradlew --no-daemon :app:lintUniversalDebug
 
       - name: Assemble release APKs
         working-directory: android
