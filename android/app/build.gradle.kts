@@ -9,7 +9,13 @@ val appVersionCode = 1
 
 android {
     namespace = "com.nazatric.extractxiso"
-    compileSdk = 37
+    // Compose 1.13 and friends are built against API 37.1, and AGP 9 spells a
+    // minor API level as release(37) { minorApiLevel = 1 }.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion = "27.2.12479018"
 
     defaultConfig {
