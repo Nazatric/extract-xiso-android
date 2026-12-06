@@ -41,7 +41,7 @@ enum StorageOp {
 
 // Creates the platform object backed by `storage_bridge` (a Kotlin
 // StorageBridge instance).  Returns null when the bridge is incomplete.
-std::unique_ptr<Platform> MakeSafPlatform(JNIEnv env, jobject storage_bridge);
+std::unique_ptr<Platform> MakeSafPlatform(JNIEnv* env, jobject storage_bridge);
 
 }  // namespace android
 }  // namespace xiso

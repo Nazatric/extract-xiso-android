@@ -28,7 +28,7 @@ void LogError(const std::string& message) {
 // ---------------------------------------------------------------- SAF bridge
 class SafBridge {
  public:
-  SafBridge(JNIEnv env, jobject bridge) : env_(env) {
+  SafBridge(JNIEnv* env, jobject bridge) : env_(env) {
     jclass local = env->GetObjectClass(bridge);
     bridge_ = static_cast<jobject>(env->NewGlobalRef(bridge));
     class_ = static_cast<jclass>(env->NewGlobalRef(local));
@@ -127,7 +127,7 @@ class SafBridge {
   }
 
  private:
-  JNIEnv env_ = nullptr;
+  JNIEnv* env_ = nullptr;
   jobject bridge_ = nullptr;
   jclass class_ = nullptr;
   jmethodID invoke_ = nullptr;
@@ -332,7 +332,7 @@ class SafPlatform : public Platform {
 
 }  // namespace
 
-std::unique_ptr<Platform> MakeSafPlatform(JNIEnv env, jobject storage_bridge) {
+std::unique_ptr<Platform> MakeSafPlatform(JNIEnv* env, jobject storage_bridge) {
   if (env == nullptr || storage_bridge == nullptr) return nullptr;
   std::unique_ptr<SafBridge> bridge(new SafBridge(env, storage_bridge));
   if (!bridge->ok()) {
