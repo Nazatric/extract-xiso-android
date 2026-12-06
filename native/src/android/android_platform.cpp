@@ -28,7 +28,7 @@ void LogError(const std::string& message) {
 // ---------------------------------------------------------------- SAF bridge
 class SafBridge {
  public:
-  SafBridge(JNIEnv* env, jobject bridge) : env_(env) {
+  SafBridge(JNIEnv env, jobject bridge) : env_(env) {
     jclass local = env->GetObjectClass(bridge);
     bridge_ = static_cast<jobject>(env->NewGlobalRef(bridge));
     class_ = static_cast<jclass>(env->NewGlobalRef(local));
@@ -127,7 +127,7 @@ class SafBridge {
   }
 
  private:
-  JNIEnv* env_ = nullptr;
+  JNIEnv env_ = nullptr;
   jobject bridge_ = nullptr;
   jclass class_ = nullptr;
   jmethodID invoke_ = nullptr;
@@ -297,7 +297,7 @@ class SafPlatform : public Platform {
 
   Status OpenInputDir(const std::string& uri, std::unique_ptr<InputDir>* out) override {
     const std::string display = DisplayPath(uri);
-    std::unique_ptr<InputDir> dir(new SafInputDir(bridge_, uri, display));
+    std::unique_ptr<InputDir> dir(new SafInputDir(bridge_.get(), uri, display));
     std::vector<InputDir::Entry> probe;
     if (!dir->List(&probe).ok()) {
       return Fail(Code::NotFound, "the selected folder cannot be read");
@@ -307,7 +307,7 @@ class SafPlatform : public Platform {
   }
 
   Status OpenOutputDir(const std::string& uri, std::unique_ptr<OutputDir>* out) override {
-    *out = std::unique_ptr<OutputDir>(new SafOutputDir(bridge_, uri, DisplayPath(uri)));
+    *out = std::unique_ptr<OutputDir>(new SafOutputDir(bridge_.get(), uri, DisplayPath(uri)));
     return Ok();
   }
 
@@ -332,7 +332,7 @@ class SafPlatform : public Platform {
 
 }  // namespace
 
-std::unique_ptr<Platform> MakeSafPlatform(JNIEnv* env, jobject storage_bridge) {
+std::unique_ptr<Platform> MakeSafPlatform(JNIEnv env, jobject storage_bridge) {
   if (env == nullptr || storage_bridge == nullptr) return nullptr;
   std::unique_ptr<SafBridge> bridge(new SafBridge(env, storage_bridge));
   if (!bridge->ok()) {

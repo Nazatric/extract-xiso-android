@@ -28,7 +28,7 @@ constexpr const char* kLogTag = "xiso-native";
 
 void LogError(const char* what) { __android_log_print(ANDROID_LOG_ERROR, kLogTag, "%s", what); }
 
-std::string ToString(JNIEnv* env, jstring value) {
+std::string ToString(JNIEnv env, jstring value) {
   if (value == nullptr) return std::string();
   const char* text = env->GetStringUTFChars(value, nullptr);
   std::string out = text != nullptr ? text : "";
@@ -36,14 +36,14 @@ std::string ToString(JNIEnv* env, jstring value) {
   return out;
 }
 
-jstring ToJString(JNIEnv* env, const std::string& value) {
+jstring ToJString(JNIEnv env, const std::string& value) {
   return env->NewStringUTF(value.c_str());
 }
 
 // Bridges engine progress into Kotlin.
 class JniSink : public xiso::ProgressSink {
  public:
-  JniSink(JNIEnv* env, jobject callback) : env_(env) {
+  JniSink(JNIEnv env, jobject callback) : env_(env) {
     if (callback == nullptr) return;
     callback_ = env->NewGlobalRef(callback);
     jclass cls = env->GetObjectClass(callback);
@@ -79,7 +79,7 @@ class JniSink : public xiso::ProgressSink {
   void Watch(std::atomic<bool>* flag) { cancel_flag_ = flag; }
 
  private:
-  JNIEnv* env_;
+  JNIEnv env_;
   jobject callback_ = nullptr;
   jmethodID on_progress_ = nullptr;
   std::atomic<bool>* cancel_flag_ = nullptr;
@@ -107,7 +107,7 @@ void UnregisterJob(const std::shared_ptr<std::atomic<bool>>& flag) {
 std::unique_ptr<xiso::Platform> g_platform;
 
 // Converts the Kotlin request object (com.nazatric.extractxiso.core.JobSpec).
-xiso::JobRequest ReadJobSpec(JNIEnv* env, jobject spec) {
+xiso::JobRequest ReadJobSpec(JNIEnv env, jobject spec) {
   xiso::JobRequest request;
   jclass cls = env->GetObjectClass(spec);
   auto string_field = [&](const char* name) {
@@ -147,12 +147,12 @@ xiso::JobRequest ReadJobSpec(JNIEnv* env, jobject spec) {
 extern "C" {
 
 JNIEXPORT jstring JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeBuildInfo(JNIEnv* env, jobject) {
+Java_com_nazatric_extractxiso_core_NativeEngine_nativeBuildInfo(JNIEnv env, jobject) {
   return ToJString(env, xiso_build_info());
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_installStorageBridge(JNIEnv* env, jobject,
+Java_com_nazatric_extractxiso_core_NativeEngine_installStorageBridge(JNIEnv env, jobject,
                                                                     jobject bridge) {
   std::unique_ptr<xiso::Platform> platform = xiso::android::MakeSafPlatform(env, bridge);
   if (platform == nullptr) {
@@ -166,7 +166,7 @@ Java_com_nazatric_extractxiso_core_NativeEngine_installStorageBridge(JNIEnv* env
 }
 
 JNIEXPORT jint JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeConvert(JNIEnv* env, jobject, jobject spec,
+Java_com_nazatric_extractxiso_core_NativeEngine_nativeConvert(JNIEnv env, jobject, jobject spec,
                                                               jobject callback, jobjectArray outputs,
                                                               jobjectArray verification) {
   if (spec == nullptr) return XISO_ERR_INVALID_ARGUMENT;
@@ -212,7 +212,7 @@ Java_com_nazatric_extractxiso_core_NativeEngine_nativeCancelAll(JNIEnv*, jobject
 
 // Probes a source: kind, file count, byte count and default launcher presence.
 JNIEXPORT jint JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeProbe(JNIEnv* env, jobject, jstring uri,
+Java_com_nazatric_extractxiso_core_NativeEngine_nativeProbe(JNIEnv env, jobject, jstring uri,
                                                             jintArray out) {
   const std::string path = ToString(env, uri);
   int kind = XISO_SRC_UNKNOWN;
@@ -231,7 +231,7 @@ Java_com_nazatric_extractxiso_core_NativeEngine_nativeProbe(JNIEnv* env, jobject
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_nazatric_extractxiso_core_NativeEngine_nativeEstimate(JNIEnv* env, jobject, jstring uri,
+Java_com_nazatric_extractxiso_core_NativeEngine_nativeEstimate(JNIEnv env, jobject, jstring uri,
                                                                jint target, jboolean /*split*/,
                                                                jintArray out_parts) {
   // The estimate is the upper bound of the whole output; splitting a container

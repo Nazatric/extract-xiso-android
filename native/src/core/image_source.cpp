@@ -709,13 +709,14 @@ class ZarSource::ZarReaderHolder {
 };
 
 Status ZarSource::ValidateArchive(const std::string& path, std::string* detail) {
-  std::unique_ptr<std::istream> stream =
-      std::make_unique<std::ifstream>(path, std::ios::binary);
-  auto* probe = dynamic_cast<std::ifstream*>(stream.get());
-  if (probe == nullptr || !probe->is_open()) {
+  // No downcast: the stream is created here, so its type is known, and the
+  // engine is built without RTTI on Android.
+  auto file = std::make_unique<std::ifstream>(path, std::ios::binary);
+  if (file == nullptr || !file->is_open()) {
     if (detail) *detail = "cannot open archive";
     return Fail(Code::NotFound, "cannot open '" + path + "'");
   }
+  std::unique_ptr<std::istream> stream(std::move(file));
   std::unique_ptr<ZArchiveReader> reader(ZArchiveReader::OpenFromStream(std::move(stream)));
   if (!reader) {
     if (detail) *detail = "ZArchive footer/metadata invalid";
@@ -786,10 +787,9 @@ Status ZarSource::ListEntries(std::vector<std::string>* files, std::vector<std::
 }
 
 Status ZarSource::Parse() {
-  std::unique_ptr<std::istream> stream =
-      std::make_unique<std::ifstream>(path_, std::ios::binary);
-  auto* probe = dynamic_cast<std::ifstream*>(stream.get());
-  if (probe == nullptr || !probe->is_open()) return Fail(Code::NotFound, "cannot open '" + path_ + "'");
+  auto file = std::make_unique<std::ifstream>(path_, std::ios::binary);
+  if (file == nullptr || !file->is_open()) return Fail(Code::NotFound, "cannot open '" + path_ + "'");
+  std::unique_ptr<std::istream> stream(std::move(file));
   std::unique_ptr<ZArchiveReader> reader(ZArchiveReader::OpenFromStream(std::move(stream)));
   if (!reader) return Fail(Code::NotAnImage, "'" + path_ + "' is not a readable ZAR archive");
 

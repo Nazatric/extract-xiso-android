@@ -61,6 +61,13 @@ endif()
 if(XISO_JNI)
   # Android-only: SAF platform backend + JNI surface.  Built as a shared
   # library that the APK loads as libxiso_engine.so.
+  #
+  # The engine is compiled without RTTI or exceptions, which keeps the shipped
+  # binary small and is the Android default for NDK code.  The host test build
+  # above keeps both, so every error path is still checked there.
+  foreach(target xiso_engine zarchive zarchive_sha)
+    target_compile_options(${target} PRIVATE -fno-exceptions -fno-rtti)
+  endforeach()
   add_library(xiso_jni SHARED
     ${CMAKE_CURRENT_SOURCE_DIR}/src/android/android_platform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/android/xiso_jni.cpp
