@@ -32,8 +32,4 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setScrub(enabled: Boolean) = viewModelScope.launch { repository.setScrub(enabled) }
 
     fun setSkipSystemUpdate(skip: Boolean) = viewModelScope.launch { repository.setSkipSystemUpdate(skip) }
-
-    fun version(): String = NativeEngine.version()
-
-    fun buildInfo(): String = NativeEngine.buildInfo()
 }

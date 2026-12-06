@@ -378,6 +378,53 @@ void TestFreeSpaceAndArguments() {
   CHECK(st.code == Code::InvalidArgument);
 }
 
+// The part plan the UI shows comes from these two functions, and it has to
+// agree with what the writers actually cut.
+void TestPartPlan() {
+  CHECK(SplitPartLimit(OutputKind::Iso) == 0xFF000000ull);
+  CHECK(SplitPartLimit(OutputKind::Cci) == 0xFFBF6000ull);
+  CHECK(SplitPartLimit(OutputKind::Cso) == 0xFFBF6000ull);
+  // GOD is a block folder and ZAR a single stream: never split.
+  CHECK(SplitPartLimit(OutputKind::God) == 0);
+  CHECK(SplitPartLimit(OutputKind::Zar) == 0);
+  CHECK(SplitPartLimit(OutputKind::Extract) == 0);
+
+  CHECK(PartCountFor(OutputKind::Iso, 0) == 1);
+  CHECK(PartCountFor(OutputKind::Iso, 700ull * 1024 * 1024) == 1);
+  CHECK(PartCountFor(OutputKind::Iso, SplitPartLimit(OutputKind::Iso)) == 1);
+  CHECK(PartCountFor(OutputKind::Iso, SplitPartLimit(OutputKind::Iso) + 1) == 2);
+  CHECK(PartCountFor(OutputKind::Iso, 7000ull * 1024 * 1024) == 2);
+  CHECK(PartCountFor(OutputKind::Cso, SplitPartLimit(OutputKind::Cso) * 3) == 3);
+  CHECK(PartCountFor(OutputKind::God, 9000ull * 1024 * 1024) == 1);
+
+  // The C API estimate drives the Kotlin part count.
+  Fixture fixture = CreateGameFolder("parts");
+  uint32_t parts = 99;
+  CHECK(xiso_estimate_parts(fixture.root.c_str(), XISO_OUT_ISO, &parts) == XISO_OK);
+  CHECK(parts == 1);
+  uint64_t bytes = 0;
+  CHECK(xiso_estimate(fixture.root.c_str(), XISO_OUT_ISO, &bytes) == XISO_OK);
+  CHECK(bytes > 0);
+}
+
+// A split job on a small fixture must still produce exactly one part, so the
+// count the UI reports for it is right.
+void TestSplitOfSmallImageIsOnePart() {
+  Fixture fixture = CreateGameFolder("split-small");
+  const std::string out_dir = TempDir() + "/split-small/out";
+  MakeDirs(out_dir);
+  JobRequest request;
+  request.source_path = fixture.root;
+  request.output_dir = out_dir;
+  request.base_name = "small";
+  request.target = OutputKind::Iso;
+  request.split = true;
+  JobResult result;
+  CHECK_OK(RunJob(request, nullptr, &result));
+  CHECK(result.outputs.size() == 1);
+  CHECK(result.outputs.front().find("small.1.iso") != std::string::npos);
+}
+
 void TestSplitOutput() {
   Fixture fixture = CreateGameFolder("split");
   const std::string out_dir = TempDir() + "/split/out";
@@ -421,6 +468,8 @@ int main() {
   TestCancellationCleanup();
   TestFreeSpaceAndArguments();
   TestSplitOutput();
+  TestPartPlan();
+  TestSplitOfSmallImageIsOnePart();
   TestListFiles();
 
   std::printf("%d checks, %d failures\n", g_checks, g_failures);

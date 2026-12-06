@@ -216,6 +216,19 @@ int xiso_estimate(const char* source_path, int target, uint64_t* bytes_needed) {
   return st.ok() ? XISO_OK : ToApiCode(st.code);
 }
 
+int xiso_estimate_parts(const char* source_path, int target, uint32_t* parts) {
+  if (source_path == nullptr || parts == nullptr) return XISO_ERR_INVALID_ARGUMENT;
+  JobRequest request;
+  request.source_path = source_path;
+  request.target = static_cast<OutputKind>(target);
+  uint64_t bytes = 0;
+  std::string explanation;
+  const Status st = EstimateOutputBytes(request, &bytes, &explanation);
+  if (!st.ok()) return ToApiCode(st.code);
+  *parts = PartCountFor(request.target, bytes);
+  return XISO_OK;
+}
+
 int xiso_list_files(const char* path, char* buffer, size_t capacity, size_t* written) {
   if (written != nullptr) *written = 0;
   if (path == nullptr) return XISO_ERR_INVALID_ARGUMENT;

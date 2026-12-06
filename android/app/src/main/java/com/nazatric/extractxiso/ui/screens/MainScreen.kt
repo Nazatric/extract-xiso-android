@@ -344,6 +344,22 @@ private fun SourceCard(
                                 MaterialTheme.colorScheme.error
                             },
                         )
+                        if (ui.hasEstimate && ui.target != null) {
+                            Text(
+                                text = buildString {
+                                    append(ui.target.label)
+                                    append(" needs about ")
+                                    append(MainViewModel.formatBytes(ui.estimateBytes))
+                                    if (ui.split && ui.target.isSplittable) {
+                                        append(" in ")
+                                        append(ui.estimateParts)
+                                        append(if (ui.estimateParts == 1) " part" else " parts")
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -566,10 +582,17 @@ private fun AdvancedOptions(
                             onCheckedChange = onSkipSystemUpdate,
                         )
                     }
-                    if (ui.target == OutputKind.Iso) {
+                    val target = ui.target
+                    if (target != null && target.isSplittable) {
+                        val parts = if (ui.split && ui.hasEstimate) ui.estimateParts else 1
                         SwitchRow(
-                            title = "Split at 4 GiB",
-                            detail = "Write name.1.iso, name.2.iso for FAT32 destinations",
+                            title = "Split into parts",
+                            detail = when {
+                                !ui.split -> "Write one ${target.label} file"
+                                ui.hasEstimate && parts > 1 ->
+                                    "This source needs $parts part files (${target.extension.uppercase()} split limit)"
+                                else -> "Fits in one part; the engine will not split it"
+                            },
                             checked = ui.split,
                             onCheckedChange = onSplit,
                         )
@@ -897,8 +920,9 @@ private fun StatusBadge(status: QueueStatus) {
             MaterialTheme.colorScheme.onSecondaryContainer
         QueueStatus.Failed -> MaterialTheme.colorScheme.errorContainer to
             MaterialTheme.colorScheme.onErrorContainer
-        QueueStatus.Cancelled, QueueStatus.Skipped -> MaterialTheme.colorScheme.surfaceContainerHigh to
-            MaterialTheme.colorScheme.onSurfaceVariant
+        QueueStatus.Cancelled, QueueStatus.Interrupted, QueueStatus.Skipped ->
+            MaterialTheme.colorScheme.surfaceContainerHigh to
+                MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(color = container, shape = RoundedCornerShape(8.dp)) {
         Text(

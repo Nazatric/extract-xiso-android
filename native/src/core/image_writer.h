@@ -13,6 +13,7 @@
 #include "core/common.h"
 #include "core/io.h"
 #include "core/iso_tree.h"
+#include "core/job.h"
 
 namespace xiso {
 

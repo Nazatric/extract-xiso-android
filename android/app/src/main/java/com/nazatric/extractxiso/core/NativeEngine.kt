@@ -23,6 +23,14 @@ data class JobSpec(
     @JvmField val xbox360: Boolean = true,
 )
 
+/**
+ * What the engine expects the selected target to write: the upper bound of the
+ * bytes, and how many part files the split writers will create for them.
+ */
+data class EstimateResult(val bytes: Long, val parts: Int) {
+    val readable: Boolean get() = bytes >= 0
+}
+
 /** Progress and cancellation surface shared with native code. */
 interface ProgressListener {
     fun onProgress(processed: Long, total: Long, phase: String)
@@ -49,7 +57,6 @@ object NativeEngine {
         true
     }.getOrDefault(false)
 
-    external fun nativeVersion(): String
     external fun nativeBuildInfo(): String
     external fun installStorageBridge(bridge: StorageBridge): Boolean
     external fun installHostPlatform(): Boolean
@@ -68,10 +75,13 @@ object NativeEngine {
 
     external fun nativeCancelAll(): Int
     external fun nativeProbe(uri: String, out: IntArray): Int
-    external fun nativeEstimate(uri: String, target: Int, split: Boolean): Long
-    external fun nativeListFiles(uri: String): String?
-    external fun nativeIsSupported(source: Int, target: Int): Boolean
+    /**
+     * Bytes the target will write for [uri], or a negative value when the
+     * source cannot be read.  [outParts] receives the number of part files the
+     * engine's split writers will create (1 when the container is not split or
+     * fits in a single part).
+     */
+    external fun nativeEstimate(uri: String, target: Int, split: Boolean, outParts: IntArray): Long
 
-    fun version(): String = runCatching { nativeVersion() }.getOrDefault("1.0.0")
     fun buildInfo(): String = runCatching { nativeBuildInfo() }.getOrDefault("")
 }

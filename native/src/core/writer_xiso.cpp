@@ -11,8 +11,7 @@
 namespace xiso {
 namespace {
 
-constexpr uint32_t kChunkSectors = 1024;              // 2 MiB batched I/O
-constexpr uint64_t kSplitLimit = 0xFF000000ull;       // FAT32 friendly split point
+constexpr uint32_t kChunkSectors = 1024;  // 2 MiB batched I/O
 
 class XisoWriter : public ImageWriter {
  public:
@@ -22,7 +21,8 @@ class XisoWriter : public ImageWriter {
   Status Write(SectorStream& stream, const IsoTree& tree, OutputDir* output,
                ProgressSink* sink) override {
     const uint32_t volume_sectors = static_cast<uint32_t>(tree.total_sectors());
-    PartWriter writer(output, base_name_, "iso", options_.split ? kSplitLimit : 0,
+    PartWriter writer(output, base_name_, "iso",
+                      options_.split ? SplitPartLimit(OutputKind::Iso) : 0,
                       stream.total_sectors() * kSectorSizeU64);
 
     std::vector<uint8_t> buffer(static_cast<size_t>(kChunkSectors) * kSectorSize);

@@ -98,6 +98,10 @@ int xiso_probe(const char* path, int* kind, uint64_t* total_file_bytes, uint64_t
 // Estimates the space required by a conversion (pre-flight check).
 int xiso_estimate(const char* source_path, int target, uint64_t* bytes_needed);
 
+// Number of part files a split target writes for the same conversion; 1 when
+// the target is never split or the container fits in one part.
+int xiso_estimate_parts(const char* source_path, int target, uint32_t* parts);
+
 // Lists the game files of an image (newline separated UTF-8).
 int xiso_list_files(const char* path, char* buffer, size_t capacity, size_t* written);
 

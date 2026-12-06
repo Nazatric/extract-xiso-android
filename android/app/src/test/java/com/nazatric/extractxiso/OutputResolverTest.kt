@@ -109,13 +109,38 @@ class OutputResolverTest {
     @Test
     fun `multi part iso names each part`() {
         assertEquals(
-            listOf("game.1.iso", "game.2.iso"),
-            OutputResolver.producedNames("game", OutputKind.Iso, true, parts = 2),
+            listOf("game.1.iso", "game.2.iso", "game.3.iso"),
+            OutputResolver.producedNames("game", OutputKind.Iso, true, parts = 3),
         )
+        // Extraction creates one folder (the engine's `root` is the base name),
+        // whatever the part count of the containers would have been.
         assertEquals(
-            listOf("game.1", "game.2"),
-            OutputResolver.producedNames("game", OutputKind.Extract, true, parts = 2),
+            listOf("game"),
+            OutputResolver.producedNames("game", OutputKind.Extract, true, parts = 3),
         )
+    }
+
+    @Test
+    fun `splitting a second part is detected as a clash`() {
+        // The engine cuts at 4080 MiB, so a large image produces "game.2.iso"
+        // while part one is untouched.  The plan must know that.
+        val names = OutputResolver.producedNames("game", OutputKind.Iso, true, parts = 2)
+        assertEquals(listOf("game.1.iso", "game.2.iso"), names)
+        existing.add("game.2.iso")
+        val result = OutputResolver.resolve(
+            item(OutputKind.Iso, OverwritePolicy.Rename).copy(split = true, parts = 2),
+        )
+        assertEquals("game (2)", result.baseName)
+    }
+
+    @Test
+    fun `only single container images are splittable`() {
+        assertTrue(OutputKind.Iso.isSplittable)
+        assertTrue(OutputKind.Cci.isSplittable)
+        assertTrue(OutputKind.Cso.isSplittable)
+        assertTrue(!OutputKind.God.isSplittable)
+        assertTrue(!OutputKind.Zar.isSplittable)
+        assertTrue(!OutputKind.Extract.isSplittable)
     }
 
     @Test

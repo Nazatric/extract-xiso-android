@@ -246,12 +246,21 @@ Java_com_nazatric_extractxiso_core_NativeEngine_nativeProbe(JNIEnv* env, jobject
 
 JNIEXPORT jlong JNICALL
 Java_com_nazatric_extractxiso_core_NativeEngine_nativeEstimate(JNIEnv* env, jobject, jstring uri,
-                                                               jint target, jboolean split) {
+                                                               jint target, jboolean /*split*/,
+                                                               jintArray out_parts) {
+  // The estimate is the upper bound of the whole output; splitting a container
+  // only changes how it is cut into parts, never the total.  The part count is
+  // the engine's own: it is derived from the same limits the writers use.
   const std::string path = ToString(env, uri);
   uint64_t needed = 0;
   int code = xiso_estimate(path.c_str(), static_cast<int>(target), &needed);
   if (code != XISO_OK) return -1;
-  (void)split;
+  uint32_t parts = 1;
+  if (xiso_estimate_parts(path.c_str(), static_cast<int>(target), &parts) != XISO_OK) parts = 1;
+  if (out_parts != nullptr && env->GetArrayLength(out_parts) >= 1) {
+    const jint value = static_cast<jint>(parts > 0 ? parts : 1);
+    env->SetIntArrayRegion(out_parts, 0, 1, &value);
+  }
   return static_cast<jlong>(needed);
 }
 

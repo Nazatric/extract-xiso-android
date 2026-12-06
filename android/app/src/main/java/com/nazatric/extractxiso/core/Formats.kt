@@ -62,6 +62,13 @@ enum class OutputKind(val code: Int, val label: String, val extension: String, v
     ),
     ;
 
+    /**
+     * Only the single-container image targets are cut into numbered parts; a
+     * GOD package is a folder of blocks and a ZAR stays one file.
+     */
+    val isSplittable: Boolean
+        get() = this == Iso || this == Cci || this == Cso
+
     companion object {
         fun fromCode(code: Int): OutputKind = entries.firstOrNull { it.code == code } ?: Iso
     }

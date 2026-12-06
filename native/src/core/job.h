@@ -58,6 +58,13 @@ Status RunJob(const JobRequest& request, ProgressSink* sink, JobResult* result);
 Status EstimateOutputBytes(const JobRequest& request, uint64_t* bytes_needed,
                            std::string* explanation);
 
+// FAT32 friendly part size used by the split writers, per target kind.
+uint64_t SplitPartLimit(OutputKind kind);
+
+// How many part files a target writes for `total_bytes`.  The writers cut the
+// container at SplitPartLimit, so 1 is a single unsplit file.
+uint32_t PartCountFor(OutputKind kind, uint64_t total_bytes);
+
 // Post-conversion validation of an already produced artefact.
 Status VerifyOutput(const JobRequest& request, const std::vector<std::string>& outputs,
                     std::string* detail);

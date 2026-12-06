@@ -10,6 +10,7 @@ enum class QueueStatus(val label: String) {
     Done("Done"),
     Failed("Failed"),
     Cancelled("Cancelled"),
+    Interrupted("Interrupted"),
     Skipped("Skipped"),
 }
 
@@ -22,6 +23,12 @@ data class QueueItem(
     val baseName: String,
     val compression: CompressionLevel = CompressionLevel.Balanced,
     val split: Boolean = false,
+    /**
+     * Part files this job writes, straight from the engine estimate taken when
+     * the item was queued (1 when the target is not split, or fits in one part).
+     * Persisted with the queue so a restored job checks the same names.
+     */
+    val parts: Int = 1,
     val scrub: Boolean = true,
     val skipSystemUpdate: Boolean = false,
     val verify: Boolean = true,
@@ -61,9 +68,13 @@ data class QueueItem(
         get() = status == QueueStatus.Done ||
             status == QueueStatus.Failed ||
             status == QueueStatus.Cancelled ||
+            status == QueueStatus.Interrupted ||
             status == QueueStatus.Skipped
 
-    val canRetry: Boolean get() = status == QueueStatus.Failed || status == QueueStatus.Cancelled
+    val canRetry: Boolean
+        get() = status == QueueStatus.Failed ||
+            status == QueueStatus.Cancelled ||
+            status == QueueStatus.Interrupted
 }
 
 /** Pure queue transformations, kept free of Android types so they are unit tested. */

@@ -4,17 +4,23 @@ import android.app.Application
 import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Transient UI state of the main screen (survives configuration changes). */
 data class MainUiState(
     val source: SourceSelection? = null,
     val probe: ProbeResult? = null,
+    /** Bytes the selected target will write, straight from the engine. */
+    val estimateBytes: Long = -1L,
+    /** Part files that estimate implies for the split writers. */
+    val estimateParts: Int = 1,
     val target: OutputKind? = null,
     val destination: DestinationSelection? = null,
     val compression: CompressionLevel = CompressionLevel.Balanced,
@@ -31,6 +37,9 @@ data class MainUiState(
 ) {
     val canStart: Boolean
         get() = source != null && destination != null && target != null
+
+    /** True once the engine has a size for the current source and target. */
+    val hasEstimate: Boolean get() = estimateBytes > 0
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -87,6 +96,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 pickingSource = false,
             )
+            refreshEstimate()
             settingsRepository.setLastSource(selection.uri)
         }
     }
@@ -108,6 +118,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _ui.value = state.copy(target = target)
+        refreshEstimate()
     }
 
     fun onCompressionPicked(level: CompressionLevel) {
@@ -159,6 +170,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSplit(enabled: Boolean) {
         _ui.value = _ui.value.copy(split = enabled)
+        refreshEstimate()
     }
 
     fun toggleAdvanced() {
@@ -167,6 +179,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleQueue() {
         _ui.value = _ui.value.copy(queueExpanded = !_ui.value.queueExpanded)
+    }
+
+    /**
+     * The engine knows how many bytes each target writes; asking it keeps the
+     * per-target size and the number of split parts factual instead of guessed.
+     */
+    private fun refreshEstimate() {
+        val state = _ui.value
+        val source = state.source
+        val target = state.target
+        if (source == null || target == null) {
+            _ui.value = state.copy(estimateBytes = -1L, estimateParts = 1)
+            return
+        }
+        viewModelScope.launch {
+            val estimate = withContext(Dispatchers.IO) {
+                JobController.estimate(source.uri, target, state.split)
+            }
+            // The selection may have moved on while the engine was reading.
+            val latest = _ui.value
+            if (latest.source?.uri == source.uri && latest.target == target) {
+                _ui.value = latest.copy(
+                    estimateBytes = estimate.bytes,
+                    estimateParts = estimate.parts,
+                )
+            }
+        }
     }
 
     fun dismissMessage() {
@@ -192,6 +231,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             baseName = baseName,
             compression = state.compression,
             split = state.split,
+            parts = state.estimateParts,
             scrub = state.scrub,
             skipSystemUpdate = state.skipSystemUpdate,
             verify = state.verify,
@@ -205,22 +245,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun enqueueAll(sources: List<SourceSelection>, destination: DestinationSelection, target: OutputKind) {
         val state = _ui.value
-        val items = sources.map { source ->
-            QueueItem(
-                source = source,
-                destination = destination,
-                target = target,
-                baseName = QueueItem.baseNameOf(source),
-                compression = state.compression,
-                split = state.split,
-                scrub = state.scrub,
-                skipSystemUpdate = state.skipSystemUpdate,
-                verify = state.verify,
-                xbox360 = state.xbox360,
-                overwrite = state.overwrite,
-            )
+        viewModelScope.launch {
+            val items = sources.map { source ->
+                // Every source is asked for its own part plan: a 7 GiB image
+                // needs two parts, a small one needs a single file.
+                val parts = withContext(Dispatchers.IO) {
+                    if (state.split && target.isSplittable) {
+                        JobController.estimate(source.uri, target, split = true).parts
+                    } else {
+                        1
+                    }
+                }
+                QueueItem(
+                    source = source,
+                    destination = destination,
+                    target = target,
+                    baseName = QueueItem.baseNameOf(source),
+                    compression = state.compression,
+                    split = state.split,
+                    parts = parts,
+                    scrub = state.scrub,
+                    skipSystemUpdate = state.skipSystemUpdate,
+                    verify = state.verify,
+                    xbox360 = state.xbox360,
+                    overwrite = state.overwrite,
+                )
+            }
+            JobController.enqueueAll(items)
         }
-        JobController.enqueueAll(items)
     }
 
     fun removeItem(id: String) = JobController.remove(id)

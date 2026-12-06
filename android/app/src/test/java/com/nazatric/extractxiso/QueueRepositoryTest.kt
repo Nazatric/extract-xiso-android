@@ -8,6 +8,7 @@ import com.nazatric.extractxiso.core.QueueItem
 import com.nazatric.extractxiso.core.QueueRepository
 import com.nazatric.extractxiso.core.QueueStatus
 import com.nazatric.extractxiso.core.SourceSelection
+import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,8 +26,10 @@ class QueueRepositoryTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    // A path that does not exist yet, like the app's own queue file on first
+    // launch: the repository must create it, not require it.
     private fun repository(): QueueRepository =
-        QueueRepository(folder.newFile("queue.json"))
+        QueueRepository(File(folder.root, "queue.json"))
 
     private fun documentItem(name: String) = QueueItem(
         id = name,
@@ -81,7 +84,7 @@ class QueueRepositoryTest {
     }
 
     @Test
-    fun `interrupted jobs are marked cancelled on reload`() = runTest {
+    fun `interrupted jobs are marked interrupted on reload`() = runTest {
         val repo = repository()
         val item = documentItem("a")
         repo.replace(
@@ -95,8 +98,9 @@ class QueueRepositoryTest {
         val reloaded = repository()
         reloaded.load()
         val restored = reloaded.items.value.associateBy { it.id }
-        assertEquals(QueueStatus.Cancelled, restored.getValue("a").status)
-        assertEquals(QueueStatus.Cancelled, restored.getValue("b").status)
+        assertEquals(QueueStatus.Interrupted, restored.getValue("a").status)
+        assertEquals(QueueStatus.Interrupted, restored.getValue("b").status)
+        assertTrue(restored.getValue("a").canRetry)
         assertTrue(restored.getValue("a").message.isNotBlank())
         assertEquals(QueueStatus.Waiting, restored.getValue("c").status)
     }
@@ -111,7 +115,7 @@ class QueueRepositoryTest {
 
     @Test
     fun `corrupt file loads an empty queue instead of crashing`() = runTest {
-        val file = folder.newFile("queue.json")
+        val file = File(folder.root, "queue.json")
         file.writeText("{not json")
         val repo = QueueRepository(file)
         repo.load()

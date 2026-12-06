@@ -21,7 +21,6 @@ namespace xiso {
 namespace {
 
 constexpr uint32_t kChunkSectors = 512;  // 1 MiB per batch
-constexpr uint64_t kSplitLimit = 0xFFBF6000ull;
 
 // Maps the three UI compression tiers onto real library levels.
 int CciLevel(int tier) {
@@ -83,7 +82,8 @@ class CciWriter : public ImageWriter {
     const int level = CciLevel(options_.compression_level);
     const uint64_t total = stream.total_sectors();
 
-    PartWriter writer(output, base_name_, "cci", options_.split ? kSplitLimit : 0, 0);
+    PartWriter writer(output, base_name_, "cci",
+                     options_.split ? SplitPartLimit(OutputKind::Cci) : 0, 0);
 
     // Header (offsets are patched later).
     uint8_t header[32] = {0};
@@ -214,7 +214,8 @@ class CsoWriter : public ImageWriter {
     const int level = CsoLevel(options_.compression_level);
     const uint64_t total = stream.total_sectors();
 
-    PartWriter writer(output, base_name_, "cso", options_.split ? kSplitLimit : 0, 0);
+    PartWriter writer(output, base_name_, "cso",
+                     options_.split ? SplitPartLimit(OutputKind::Cso) : 0, 0);
 
     LZ4F_preferences_t prefs;
     std::memset(&prefs, 0, sizeof(prefs));

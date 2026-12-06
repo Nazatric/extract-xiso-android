@@ -22,6 +22,8 @@ object OutputResolver {
     /** Candidate output names that a target produces, relative to the tree. */
     fun producedNames(baseName: String, target: OutputKind, xbox360: Boolean, parts: Int = 1): List<String> =
         when (target) {
+            // Extraction creates a single folder named after the job, which is
+            // the engine's `root`; it is never split into parts.
             OutputKind.Extract -> listOf(baseName)
             OutputKind.Zar -> listOf("$baseName.zar")
             OutputKind.God -> {
@@ -37,8 +39,11 @@ object OutputResolver {
         }
 
     fun resolve(item: QueueItem): Result {
-        val request = item.toSpec()
-        val names = producedNames(item.baseName, item.target, item.xbox360)
+        // Part counts come from the engine: it is the only place that knows how
+        // far this source can be split, so a clash is checked against exactly
+        // the names this job will write.
+        val parts = planParts(item)
+        val names = producedNames(item.baseName, item.target, item.xbox360, parts)
         val clashes = names.filter { StorageBridgeHolder.existing(item.destination.uri, it) }
         if (clashes.isEmpty()) return Result(item, item.baseName)
 
@@ -51,7 +56,7 @@ object OutputResolver {
             OverwritePolicy.Skip -> Result(item, item.baseName, skip = true)
             OverwritePolicy.Overwrite -> Result(item, item.baseName)
             OverwritePolicy.Rename -> {
-                val suffix = firstFreeSuffix(item) ?: return Result(
+                val suffix = firstFreeSuffix(item, parts) ?: return Result(
                     item,
                     item.baseName,
                     error = "Could not find a free name in the destination",
@@ -61,10 +66,18 @@ object OutputResolver {
         }
     }
 
-    private fun firstFreeSuffix(item: QueueItem): Int? {
+    /**
+     * How many part files this job produces: the engine's own count, recorded
+     * when the item was queued.  Only the containers the engine cuts can have
+     * more than one part.
+     */
+    private fun planParts(item: QueueItem): Int =
+        if (item.split && item.target.isSplittable) item.parts.coerceAtLeast(1) else 1
+
+    private fun firstFreeSuffix(item: QueueItem, parts: Int): Int? {
         for (suffix in 2..999) {
             val candidate = "${item.baseName} ($suffix)"
-            val candidateNames = producedNames(candidate, item.target, item.xbox360)
+            val candidateNames = producedNames(candidate, item.target, item.xbox360, parts)
             if (candidateNames.none { StorageBridgeHolder.existing(item.destination.uri, it) }) return suffix
         }
         return null

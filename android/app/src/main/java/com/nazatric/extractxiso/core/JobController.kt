@@ -126,14 +126,16 @@ object JobController {
         }
     }.getOrNull()
 
-    fun estimate(uri: String, target: OutputKind, split: Boolean): Long =
-        NativeEngine.nativeEstimate(uri, target.code, split)
-
-    fun listFiles(uri: String): List<String> =
-        NativeEngine.nativeListFiles(uri)?.lines()?.filter { it.isNotBlank() } ?: emptyList()
-
-    fun engineSupported(source: SourceKind, target: OutputKind): Boolean =
-        NativeEngine.nativeIsSupported(source.code, target.code)
+    /**
+     * Upper bound of the bytes a job will write, straight from the engine's
+     * estimate (which also guards the free-space check at conversion time).
+     * A negative answer means the source could not be read.
+     */
+    fun estimate(uri: String, target: OutputKind, split: Boolean): EstimateResult {
+        val parts = IntArray(1)
+        val bytes = NativeEngine.nativeEstimate(uri, target.code, split, parts)
+        return EstimateResult(bytes, parts[0].coerceAtLeast(1))
+    }
 
     /**
      * Runs the queue to completion.  Only one conversion runs at a time: the

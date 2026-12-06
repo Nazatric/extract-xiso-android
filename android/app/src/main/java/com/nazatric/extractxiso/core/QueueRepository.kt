@@ -28,12 +28,12 @@ class QueueRepository(private val file: File) {
     suspend fun load() = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext
         val parsed = runCatching { parse(file.readText()) }.getOrDefault(emptyList())
-        // Anything that was mid-flight when the process died is retried or
-        // marked cancelled; it is never silently lost.
+        // Anything that was mid-flight when the process died is marked
+        // interrupted, so it can be retried; it is never silently lost.
         _items.value = parsed.map {
             when (it.status) {
                 QueueStatus.Running, QueueStatus.Verifying -> it.copy(
-                    status = QueueStatus.Cancelled,
+                    status = QueueStatus.Interrupted,
                     message = "Interrupted by system",
                     progress = 0f,
                     phase = "",
@@ -46,12 +46,6 @@ class QueueRepository(private val file: File) {
     suspend fun replace(items: List<QueueItem>) {
         _items.value = items
         persist(items)
-    }
-
-    suspend fun mutate(transform: (List<QueueItem>) -> List<QueueItem>) {
-        val updated = transform(_items.value)
-        _items.value = updated
-        persist(updated)
     }
 
     fun updateInMemory(transform: (List<QueueItem>) -> List<QueueItem>) {
@@ -79,6 +73,7 @@ class QueueRepository(private val file: File) {
             json.put("baseName", item.baseName)
             json.put("compression", item.compression.code)
             json.put("split", item.split)
+            json.put("parts", item.parts)
             json.put("scrub", item.scrub)
             json.put("skipSystemUpdate", item.skipSystemUpdate)
             json.put("verify", item.verify)
@@ -123,6 +118,7 @@ class QueueRepository(private val file: File) {
                     baseName = json.optString("baseName", "game"),
                     compression = CompressionLevel.fromCode(json.optInt("compression", 2)),
                     split = json.optBoolean("split", false),
+                    parts = json.optInt("parts", 1).coerceAtLeast(1),
                     scrub = json.optBoolean("scrub", true),
                     skipSystemUpdate = json.optBoolean("skipSystemUpdate", false),
                     verify = json.optBoolean("verify", true),

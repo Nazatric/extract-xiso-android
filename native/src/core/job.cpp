@@ -93,6 +93,30 @@ std::vector<OutputKind> SupportedOutputs(Format source_format) {
   return out;
 }
 
+uint64_t SplitPartLimit(OutputKind kind) {
+  switch (kind) {
+    case OutputKind::Iso:
+      return 0xFF000000ull;  // 4080 MiB, the classic FAT32 split point
+    case OutputKind::Cci:
+    case OutputKind::Cso:
+      return 0xFFBF6000ull;  // 4092 MiB, kept just under 4 GiB
+    case OutputKind::Extract:
+    case OutputKind::God:
+    case OutputKind::Zar:
+      break;
+  }
+  // A GOD package is a folder of blocks and a ZAR is a single stream: neither
+  // is ever cut into numbered parts.
+  return 0;
+}
+
+uint32_t PartCountFor(OutputKind kind, uint64_t total_bytes) {
+  const uint64_t limit = SplitPartLimit(kind);
+  if (limit == 0 || total_bytes == 0) return 1;
+  const uint64_t parts = (total_bytes + limit - 1) / limit;
+  return static_cast<uint32_t>(parts == 0 ? 1 : parts);
+}
+
 Status EstimateOutputBytes(const JobRequest& request, uint64_t* bytes_needed,
                            std::string* explanation) {
   *bytes_needed = 0;
