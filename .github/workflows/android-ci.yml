@@ -97,14 +97,39 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:lintUniversalDebug
 
+      # The instrumented tests need a device to run, but compiling them here
+      # proves they are real and still buildable against the current UI.
+      - name: Compile instrumented tests
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleUniversalDebugAndroidTest
+
+      # keytool and a JDK are the only things needed for a debug key; creating it
+      # up front means the release signingConfig always has a keystore to use.
+      - name: Prepare debug keystore
+        run: |
+          test -f ~/.android/debug.keystore || {
+            mkdir -p ~/.android
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          }
+
       - name: Assemble release APKs
         working-directory: android
         run: |
-          ./gradlew --no-daemon :app:assembleArm64Release :app:assembleUniversalRelease
+          ./gradlew --no-daemon -PciSigning=debug \
+            :app:assembleArm64Release :app:assembleUniversalRelease
 
       - name: Collect APKs
         run: |
           mkdir -p artifacts
+          # Fail loudly if the release APKs came out unsigned: they would not be
+          # installable, which is the whole point of uploading them.
+          for apk in $(find android/app/build/outputs/apk -name '*.apk'); do
+            echo "$apk: $(basename "$apk")"
+            case "$apk" in *-unsigned.apk) echo "unsigned APK produced: $apk"; exit 1;; esac
+          done
           find android/app/build/outputs/apk -name '*.apk' -print
           ARM64=$(find android/app/build/outputs/apk/arm64/release -name '*.apk' | head -n 1)
           UNIVERSAL=$(find android/app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)
@@ -114,17 +139,38 @@ jobs:
           cp "$UNIVERSAL" artifacts/extract-xiso-android-universal.apk
           ls -l artifacts
 
-      - name: APK size summary
+      # Proof that minification earns its keep: the same flavour, same signing,
+      # with R8 and resource shrinking switched off by -PnoMinify. This runs after
+      # Collect APKs because it overwrites the release output directory.
+      - name: Unminified size baseline
+        working-directory: android
         run: |
-          {
-            echo "### APK sizes"
-            echo ""
-            echo "| Artifact | Size |"
-            echo "| --- | --- |"
-            for f in artifacts/*.apk; do
-              echo "| $(basename "$f") | $(du -h "$f" | cut -f1) |"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
+          ./gradlew --no-daemon -PnoMinify -PciSigning=debug :app:assembleUniversalRelease
+          cp "$(find app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)" \
+            ../artifacts/extract-xiso-android-universal-unminified.apk
+
+      - name: APK size summary and shrink gate
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          art = pathlib.Path("artifacts")
+          sizes = {p.name: p.stat().st_size for p in sorted(art.glob("*.apk"))}
+          rows = {name: f"{size / 1024 / 1024:.2f} MiB ({size:,} bytes)" for name, size in sizes.items()}
+          shrunk = sizes["extract-xiso-android-universal.apk"]
+          plain = sizes["extract-xiso-android-universal-unminified.apk"]
+          saved = 100.0 * (plain - shrunk) / plain
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### APK sizes\n\n| Artifact | Size |\n| --- | --- |\n")
+              for name, text in rows.items():
+                  summary.write(f"| {name} | {text} |\n")
+              summary.write(
+                  f"\nMinification and resource shrinking save {saved:.1f}% "
+                  f"({(plain - shrunk) / 1024 / 1024:.2f} MiB) on the universal build.\n"
+              )
+          print(f"unminified={plain} minified={shrunk} saved={saved:.1f}%")
+          if shrunk >= plain:
+              raise SystemExit("release APK is not smaller than the unminified one")
+          PY
 
       - name: Upload arm64-v8a APK
         uses: actions/upload-artifact@v4

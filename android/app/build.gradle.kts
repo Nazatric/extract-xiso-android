@@ -60,6 +60,12 @@ android {
         }
     }
 
+    // CI has no release keystore. With -PciSigning=debug the release APKs are
+    // signed with the throwaway Android debug key so they can actually be
+    // installed for testing; without that property they stay unsigned, and a
+    // real release must be signed with the project's own key.
+    val ciSigning = providers.gradleProperty("ciSigning").getOrElse("") == "debug"
+
     // ABI flavours: the default download only carries arm64-v8a, the universal
     // build adds armeabi-v7a and x86_64 for emulators and old devices.
     flavorDimensions += "abi"
@@ -76,12 +82,16 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // -PnoMinify builds the same release variant without R8 or resource
+            // shrinking, which is how CI measures what minification saves.
+            val minify = !providers.gradleProperty("noMinify").isPresent
+            isMinifyEnabled = minify
+            isShrinkResources = minify
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = if (ciSigning) signingConfigs.getByName("debug") else null
             ndk {
                 debugSymbolLevel = "none"
             }
@@ -165,5 +175,6 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.kotlinx.coroutines.test)
     debugImplementation(libs.compose.ui.test.manifest)
 }

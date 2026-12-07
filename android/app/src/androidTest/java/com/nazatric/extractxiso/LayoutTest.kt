@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -36,8 +38,8 @@ class LayoutTest {
 
     @Composable
     private fun Harness(widthDp: Int, fontScale: Float, content: @Composable () -> Unit) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.ui.platform.LocalDensity provides Density(1f * fontScale, 1f * fontScale),
+        CompositionLocalProvider(
+            LocalDensity provides Density(1f * fontScale, 1f * fontScale),
         ) {
             MaterialTheme {
                 Box(modifier = Modifier.width(widthDp.dp)) { content() }
@@ -59,7 +61,8 @@ class LayoutTest {
         for (kind in OutputKind.entries) {
             val node = rule.onNodeWithTag("format-${kind.name}")
             node.assertIsDisplayed()
-            node.assertHeightIsAtLeast(48.dp)
+            // FormatGrid gives every chip a 52 dp minimum touch target.
+            node.assertHeightIsAtLeast(52.dp)
         }
         // Two rows of three: the fourth chip must sit below the first.
         val first = rule.onNodeWithTag("format-${OutputKind.Extract.name}").getBoundsInRoot()
