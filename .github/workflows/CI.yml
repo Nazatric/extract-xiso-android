@@ -113,6 +113,10 @@ jobs:
   Release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
+    # The repository default token is read-only; creating the build release
+    # needs an explicit write grant on this job.
+    permissions:
+      contents: write
     needs: [build-windows, build-linux, build-macos]
     steps:
     - name: Download artifacts
