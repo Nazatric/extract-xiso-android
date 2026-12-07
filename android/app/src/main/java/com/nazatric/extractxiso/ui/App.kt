@@ -1,25 +1,30 @@
 package com.nazatric.extractxiso.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
@@ -30,12 +35,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,11 +77,15 @@ fun ExtractXisoApp(
     onPickImage: () -> Unit,
     onPickManyImages: () -> Unit,
     onPickFolderSource: () -> Unit,
+    onPickManyFolders: () -> Unit,
     onPickDestination: () -> Unit,
+    onPickDefaultOutputFolder: () -> Unit,
+    onClearDefaultOutputFolder: () -> Unit,
     onStartQueue: () -> Unit,
     onCancelQueue: () -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
+    val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(ui.message) {
         val message = ui.message ?: return@LaunchedEffect
@@ -76,17 +95,28 @@ fun ExtractXisoApp(
 
     // Settings is pushed over the main screen; the switch is animated with the
     // theme's motion scheme so the transition matches the rest of the app.
-    androidx.activity.compose.BackHandler(enabled = route != Route.Main) {
+    BackHandler(enabled = route != Route.Main) {
         onRouteChange(Route.Main)
     }
 
     // MaterialTheme.motionScheme is composable, and transitionSpec is not, so
-    // the two specs are resolved here and captured by the transition.
-    val enterSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-    val exitSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    // the specs are resolved here and captured by the transition.  The pair
+    // reads as a M3 shared axis: forward pushes Settings in from the right,
+    // back brings the main screen back from the left, both with a short fade.
+    val enterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val exitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val enterSlide = MaterialTheme.motionScheme.defaultSpatialSpec<Int>()
+    val exitSlide = MaterialTheme.motionScheme.fastSpatialSpec<Int>()
     AnimatedContent(
         targetState = route,
-        transitionSpec = { fadeIn(enterSpec) togetherWith fadeOut(exitSpec) },
+        transitionSpec = {
+            val forward = targetState == Route.Settings
+            (fadeIn(enterFade) + slideInHorizontally(enterSlide) { full ->
+                if (forward) full / 4 else -full / 4
+            }) togetherWith (fadeOut(exitFade) + slideOutHorizontally(exitSlide) { full ->
+                if (forward) -full / 4 else full / 4
+            })
+        },
         label = "route",
     ) { target ->
         when (target) {
@@ -99,6 +129,7 @@ fun ExtractXisoApp(
             onPickImage = onPickImage,
             onPickManyImages = onPickManyImages,
             onPickFolderSource = onPickFolderSource,
+            onPickManyFolders = onPickManyFolders,
             onPickDestination = onPickDestination,
             onStartQueue = onStartQueue,
             onCancelQueue = onCancelQueue,
@@ -109,16 +140,29 @@ fun ExtractXisoApp(
             settings = settings,
             viewModel = settingsViewModel,
             onBack = { onRouteChange(Route.Main) },
+            onPickOutputFolder = onPickDefaultOutputFolder,
+            onClearOutputFolder = onClearDefaultOutputFolder,
             snackbarHostState = snackbar,
         )
+        }
+    }
+
+    // Conversion start and completion both cross the running flag: nudge once
+    // per edge so the outcome is felt as well as seen.
+    var previousRunning by remember { mutableStateOf(running) }
+    LaunchedEffect(running) {
+        if (previousRunning != running) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            previousRunning = running
         }
     }
 }
 
 /**
  * Bottom action area shared by both screens.  It owns the navigation bar inset
- * so a full width action button never sits under the gesture bar, and it keeps
- * a 48 dp minimum touch target that survives 1.5x font scaling.
+ * so a full width action button never sits under the gesture bar, and it sits
+ * on a tonal container so scrolling content stops against a visible edge
+ * instead of running under the button.
  */
 @Composable
 fun BottomActionBar(
@@ -126,21 +170,27 @@ fun BottomActionBar(
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val bottomInset = WindowInsets.navigationBars
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .consumeWindowInsets(bottomInset)
-            .padding(WindowInsets.navigationBars.asPaddingValues()),
-        contentAlignment = Alignment.Center,
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 4.dp,
     ) {
-        content(
-            PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                bottom = 12.dp,
-                top = 8.dp,
-            ),
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .consumeWindowInsets(bottomInset)
+                .padding(bottomInset.asPaddingValues()),
+            contentAlignment = Alignment.Center,
+        ) {
+            content(
+                PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    bottom = 12.dp,
+                    top = 8.dp,
+                ),
+            )
+        }
     }
 }
 
@@ -153,21 +203,32 @@ fun PrimaryPill(
     enabled: Boolean = true,
     containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
     contentColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onPrimary,
+    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
+    val haptic = LocalHapticFeedback.current
     Button(
-        onClick = onClick,
+        onClick = {
+            if (enabled) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            onClick()
+        },
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .widthIn(max = LocalContentMaxWidth.current),
         enabled = enabled,
-        shape = CircleShape,
+        // Expressive shapes: the pill morphs its corners on press instead of
+        // sitting inert under the finger.
+        shapes = ButtonDefaults.shapes(),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
         ),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
     ) {
+        if (leadingIcon != null) {
+            leadingIcon()
+            Spacer(Modifier.size(8.dp))
+        }
         Text(
             text = text,
             style = MaterialTheme.typography.titleMedium,
@@ -178,67 +239,83 @@ fun PrimaryPill(
     }
 }
 
-/** Top bar used by both screens: title plus one trailing action. */
+/**
+ * Top bar used by both screens: a real Material 3 `TopAppBar` with the title
+ * and subtitle slots, so the bar reserves the status bar and display cutout
+ * insets itself (nothing ever renders under the clock) and paints an opaque
+ * surface that shifts to `surfaceContainer` once the list scrolls under it.
+ */
 @Composable
-fun SimpleTopBar(
+fun AppTopBar(
     title: String,
-    subtitle: String? = null,
+    subtitle: String,
     onBack: (() -> Unit)? = null,
     action: @Composable (() -> Unit)? = null,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
+    windowInsets: WindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout),
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = if (onBack != null) 4.dp else 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (onBack != null) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier
-                    .size(48.dp)
-                    .semantics { contentDescription = "Back" },
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = null,
-                )
-            }
-        }
-        Column(modifier = Modifier.weight(1f)) {
+    TopAppBar(
+        modifier = modifier,
+        title = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        },
+        subtitle = {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.semantics { contentDescription = "Back" },
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                    )
+                }
             }
-        }
-        action?.invoke()
-    }
+        },
+        actions = { action?.invoke() },
+        windowInsets = windowInsets,
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            subtitleContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        ),
+        scrollBehavior = scrollBehavior,
+    )
 }
 
 /** Root scaffold helper so both screens get identical insets and snackbars. */
 @Composable
 fun ScreenScaffold(
     snackbarHostState: SnackbarHostState,
+    scrollBehavior: TopAppBarScrollBehavior,
     topBar: @Composable () -> Unit,
-    bottomBar: @Composable () -> Unit,
+    bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            // Feed list scrolling to the bar so its container colour tracks the
+            // scroll position (pinnedScrollBehavior).
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = topBar,
-        bottomBar = bottomBar,
+        bottomBar = { bottomBar?.invoke() },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Box(

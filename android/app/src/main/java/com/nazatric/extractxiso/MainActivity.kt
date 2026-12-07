@@ -82,6 +82,41 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * The Settings default folder: a tree picker whose permission is persisted
+     * so the app can write there unattended later.
+     */
+    private val pickDefaultOutputFolder = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        persist(uri)
+        settingsViewModel.setDefaultDestination(uri.toString(), displayNameOf(uri.toString()))
+    }
+
+    /**
+     * Batch XEX folders: every tree that is accepted is queued with the
+     * current destination and target, and the picker reopens for the next
+     * one until the user backs out.  Without a destination or format yet the
+     * first folder just becomes the current source, same as the single picker.
+     */
+    private val pickManyFolders = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        persist(uri)
+        val selection = SourceSelection.Folder(uri.toString(), displayNameOf(uri.toString()))
+        val state = viewModel.ui.value
+        val destination = state.destination
+        val target = state.target
+        if (destination == null || target == null) {
+            viewModel.onSourcePicked(selection)
+            return@registerForActivityResult
+        }
+        viewModel.enqueueAll(listOf(selection), destination, target)
+        pickManyFolders.launch(null)
+    }
+
     private fun persist(uri: android.net.Uri) {
         runCatching {
             contentResolver.takePersistableUriPermission(
@@ -150,7 +185,10 @@ class MainActivity : ComponentActivity() {
                     onPickImage = { pickImage.launch(arrayOf("*/*")) },
                     onPickManyImages = { pickManyImages.launch(arrayOf("*/*")) },
                     onPickFolderSource = { pickFolderSource.launch(null) },
+                    onPickManyFolders = { pickManyFolders.launch(null) },
                     onPickDestination = { pickDestination.launch(null) },
+                    onPickDefaultOutputFolder = { pickDefaultOutputFolder.launch(null) },
+                    onClearDefaultOutputFolder = { settingsViewModel.clearDefaultDestination() },
                     onStartQueue = { viewModel.startQueue() },
                     onCancelQueue = { viewModel.cancel() },
                 )

@@ -32,6 +32,8 @@ data class MainUiState(
     val split: Boolean = false,
     val advancedExpanded: Boolean = false,
     val queueExpanded: Boolean = true,
+    /** True while the engine reads a freshly picked source. */
+    val probing: Boolean = false,
     val message: String? = null,
 ) {
     val canStart: Boolean
@@ -76,6 +78,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSourcePicked(selection: SourceSelection) {
         viewModelScope.launch {
+            _ui.value = _ui.value.copy(probing = true, message = null)
             val probe = JobController.probe(selection.uri)
             val sourceKind = probe?.source ?: SourceKind.Unknown
             val available = Compatibility.targetsFor(sourceKind)
@@ -88,6 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 source = selection,
                 probe = probe,
                 target = target,
+                probing = false,
                 message = if (probe == null) {
                     "That file is not a readable Xbox image"
                 } else {
@@ -265,6 +269,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             JobController.enqueueAll(items)
+            // Batch picks (several ISOs or folders) land straight in the queue,
+            // so open it to show what just joined.
+            _ui.value = _ui.value.copy(queueExpanded = true)
         }
     }
 

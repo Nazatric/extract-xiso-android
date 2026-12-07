@@ -25,6 +25,8 @@ enum class ThemeMode(val label: String) {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.System,
     val dynamicColor: Boolean = true,
+    /** Pure #000000 surfaces while dark mode is active (OLED/AMOLED panels). */
+    val oledBlack: Boolean = false,
     val defaultOutputUri: String = "",
     val defaultOutputName: String = "",
     val defaultFormat: OutputKind = OutputKind.Iso,
@@ -41,6 +43,7 @@ private val Context.settingsStore: DataStore<Preferences> by preferencesDataStor
 private object Keys {
     val themeMode = stringPreferencesKey("theme_mode")
     val dynamicColor = booleanPreferencesKey("dynamic_color")
+    val oledBlack = booleanPreferencesKey("oled_black")
     val defaultOutputUri = stringPreferencesKey("default_output_uri")
     val defaultOutputName = stringPreferencesKey("default_output_name")
     val defaultFormat = intPreferencesKey("default_format")
@@ -63,6 +66,7 @@ class SettingsRepository(context: Context) {
                 themeMode = ThemeMode.entries.firstOrNull { it.name == preferences[Keys.themeMode] }
                     ?: ThemeMode.System,
                 dynamicColor = preferences[Keys.dynamicColor] ?: true,
+                oledBlack = preferences[Keys.oledBlack] ?: false,
                 defaultOutputUri = preferences[Keys.defaultOutputUri].orEmpty(),
                 defaultOutputName = preferences[Keys.defaultOutputName].orEmpty(),
                 defaultFormat = OutputKind.fromCode(preferences[Keys.defaultFormat] ?: OutputKind.Iso.code),
@@ -81,9 +85,17 @@ class SettingsRepository(context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) = edit { it[Keys.dynamicColor] = enabled }
 
+    suspend fun setOledBlack(enabled: Boolean) = edit { it[Keys.oledBlack] = enabled }
+
     suspend fun setDefaultDestination(uri: String, name: String) = edit {
         it[Keys.defaultOutputUri] = uri
         it[Keys.defaultOutputName] = name
+    }
+
+    /** Forgets the remembered output folder so the app asks again. */
+    suspend fun clearDefaultDestination() = edit {
+        it.remove(Keys.defaultOutputUri)
+        it.remove(Keys.defaultOutputName)
     }
 
     suspend fun setDefaultFormat(kind: OutputKind) = edit { it[Keys.defaultFormat] = kind.code }

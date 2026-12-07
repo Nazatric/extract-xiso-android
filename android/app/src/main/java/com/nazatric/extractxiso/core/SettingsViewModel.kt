@@ -19,6 +19,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { repository.setDynamicColor(enabled) }
 
+    fun setOledBlack(enabled: Boolean) = viewModelScope.launch { repository.setOledBlack(enabled) }
+
+    fun setDefaultDestination(uri: String, name: String) =
+        viewModelScope.launch { repository.setDefaultDestination(uri, name) }
+
+    fun clearDefaultDestination() = viewModelScope.launch { repository.clearDefaultDestination() }
+
     fun setDefaultFormat(kind: OutputKind) = viewModelScope.launch { repository.setDefaultFormat(kind) }
 
     fun setCompression(level: CompressionLevel) = viewModelScope.launch { repository.setCompression(level) }

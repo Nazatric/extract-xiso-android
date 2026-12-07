@@ -174,6 +174,22 @@ fun ExtractXisoTheme(
         dark -> darkScheme()
         else -> lightScheme()
     }
+    // OLED/AMOLED: pitch black backgrounds with the container tones stepped up
+    // just enough to keep cards distinguishable.  Accent and onSurface tokens
+    // are left untouched so text and controls keep their contrast.
+    val finalScheme = if (dark && settings.oledBlack) {
+        scheme.copy(
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0A0A0A),
+            surfaceContainer = Color(0xFF121212),
+            surfaceContainerHigh = Color(0xFF1A1A1A),
+            surfaceContainerHighest = Color(0xFF222222),
+        )
+    } else {
+        scheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -187,7 +203,7 @@ fun ExtractXisoTheme(
     }
 
     MaterialExpressiveTheme(
-        colorScheme = scheme,
+        colorScheme = finalScheme,
         motionScheme = MotionScheme.expressive(),
     ) {
         CompositionLocalProvider(LocalContentMaxWidth provides 640.dp, content = content)
