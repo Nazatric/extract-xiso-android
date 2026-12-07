@@ -127,13 +127,23 @@ cmake --build build-native -j
 ctest --test-dir build-native --output-on-failure
 ```
 
-Build the app (needs JDK 17, Android SDK 36 and NDK 27.2.12479018; CI does this
-on every push and publishes both APKs as artifacts):
+Build the app (needs JDK 21, Android SDK 37.1 and NDK 27.2.12479018; CI does
+this on every push and publishes both APKs as artifacts):
 
 ```
 cd android
 ./gradlew :app:assembleArm64Release :app:assembleUniversalRelease
 ```
+
+`assembleRelease` on its own produces **unsigned** APKs. CI passes
+`-PciSigning=debug` so its artifacts are signed with the standard Android debug
+key and can be installed on a test device (`adb install`); that key is not a
+release key and must not be used to publish. Signing a real release is the
+project owner's job, with their own keystore.
+
+CI also builds the universal flavour with `-PnoMinify` (R8 and resource
+shrinking off) and fails the run if the minified APK stops being smaller, so
+the reported saving is measured rather than assumed.
 
 Note: the app and its native bridge are built exclusively by CI in this
 environment. Always confirm with `gh run list`/`gh run watch` before assuming a
