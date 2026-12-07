@@ -1,5 +1,7 @@
 package com.nazatric.extractxiso.ui.screens
 
+import android.content.Intent
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.nazatric.extractxiso.core.AppSettings
 import com.nazatric.extractxiso.core.CompressionLevel
@@ -155,6 +156,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    val context = LocalContext.current
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
                             onClick = { licensesOpen = !licensesOpen },
@@ -167,14 +169,10 @@ fun SettingsScreen(
                                 contentDescription = null,
                             )
                         }
-                        val context = LocalContext.current
                         TextButton(
                             onClick = {
-                                val intent = android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    GITHUB_URL.toUri(),
-                                )
-                                runCatching { ContextCompat.startActivity(context, intent, null) }
+                                val intent = Intent(Intent.ACTION_VIEW, GITHUB_URL.toUri())
+                                runCatching { context.startActivity(intent) }
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {

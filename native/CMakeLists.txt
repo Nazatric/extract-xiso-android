@@ -21,7 +21,9 @@ add_library(lz4 STATIC
   ${TP}/lz4/lib/xxhash.c
 )
 target_include_directories(lz4 PUBLIC ${TP}/lz4/lib)
-target_compile_definitions(lz4 PUBLIC LZ4_STATIC_LINKING_ONLY)
+# No LZ4_STATIC_LINKING_ONLY: that only unlocks the unreleased API, and lz4frame.c
+# redefines it itself, which clang reports as a macro redefinition. The engine
+# uses the stable LZ4F_*, LZ4_compressBound/_decompress_safe and LZ4_compress_HC.
 
 file(GLOB ZSTD_COMMON ${TP}/zstd/lib/common/*.c)
 file(GLOB ZSTD_COMPRESS ${TP}/zstd/lib/compress/*.c)
