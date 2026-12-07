@@ -11,6 +11,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The single native -> Kotlin entry point for storage.
@@ -27,6 +28,23 @@ class StorageBridge(context: Context) {
 
     private val appContext: Context = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
+
+    /**
+     * Hot-path cache of resolved SAF children: parent document URI + name ->
+     * child document URI.  Every output file re-walks its directory path, and
+     * without this each segment cost a full child listing query.  Entries are
+     * invalidated whenever the tree itself changes (create/delete) and the
+     * open path retries once without the cache if a provider hands back a
+     * stale id, so correctness never depends on the cache.
+     */
+    private val childCache = ConcurrentHashMap<String, Uri>()
+
+    private fun cacheKey(parent: Uri, name: String): String =
+        parent.toString() + '\u0000' + name
+
+    private fun invalidateCache() {
+        childCache.clear()
+    }
 
     @Suppress("unused") // called from native code
     fun invoke(op: Int, a: String?, b: String?, c: Long): Any? = try {
@@ -68,8 +86,17 @@ class StorageBridge(context: Context) {
 
     private fun openTreeFile(treeUri: String, path: String, write: Boolean): Int {
         val tree = Uri.parse(treeUri)
-        val uri = resolveInTree(tree, path, create = false) ?: return -1
-        val descriptor = resolver.openFileDescriptor(uri, if (write) "rw" else "r") ?: return -1
+        val mode = if (write) "rw" else "r"
+        var uri = resolveInTree(tree, path, create = false) ?: return -1
+        var descriptor = runCatching { resolver.openFileDescriptor(uri, mode) }.getOrNull()
+        if (descriptor == null) {
+            // The cached child id may be stale (provider recreated the file):
+            // drop the cache and resolve once more before giving up.
+            invalidateCache()
+            uri = resolveInTree(tree, path, create = false) ?: return -1
+            descriptor = runCatching { resolver.openFileDescriptor(uri, mode) }.getOrNull()
+                ?: return -1
+        }
         return descriptor.detachFd()
     }
 
@@ -94,6 +121,9 @@ class StorageBridge(context: Context) {
             "application/octet-stream",
             name,
         ) ?: return -1
+        // The tree changed: cached ids for this parent are no longer trusted.
+        invalidateCache()
+        childCache[cacheKey(parent, name)] = created
         val descriptor = resolver.openFileDescriptor(created, "rw") ?: return -1
         return descriptor.detachFd()
     }
@@ -110,7 +140,10 @@ class StorageBridge(context: Context) {
 
     private fun delete(treeUri: String, path: String): Boolean {
         val uri = resolveInTree(Uri.parse(treeUri), path, create = false) ?: return true
-        return runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false)
+        val removed = runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+            .getOrDefault(false)
+        if (removed) invalidateCache()
+        return removed
     }
 
     // ------------------------------------------------------------------- trees
@@ -176,10 +209,13 @@ class StorageBridge(context: Context) {
     }
 
     private fun existingChild(parent: Uri, name: String): Uri? {
+        childCache[cacheKey(parent, name)]?.let { cached -> return cached }
         val parentId = runCatching { DocumentsContract.getDocumentId(parent) }.getOrNull() ?: return null
         val children = queryChildren(parent, parentId) ?: return null
         val match = children.firstOrNull { it.name == name } ?: return null
-        return DocumentsContract.buildDocumentUriUsingTree(parent, match.id)
+        val uri = DocumentsContract.buildDocumentUriUsingTree(parent, match.id)
+        childCache[cacheKey(parent, name)] = uri
+        return uri
     }
 
     private data class Child(val id: String, val name: String, val isDir: Boolean, val size: Long)

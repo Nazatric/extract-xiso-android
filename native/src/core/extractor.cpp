@@ -4,10 +4,12 @@
 // destination directory (SAF or host) with a fixed 2 MiB buffer.
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "core/image_source.h"
 #include "core/image_writer.h"
+#include "core/worker_pool.h"
 
 namespace xiso {
 namespace {
@@ -88,42 +90,106 @@ Status ExtractTree(ImageSource& source, IsoTree& tree, OutputDir* output, Progre
       return Ok();
     }
 
-    Status ExtractFiles(const TreeNode& dir, const std::string& prefix) {
+    void CollectFiles(const TreeNode& dir, const std::string& prefix,
+                      std::vector<std::pair<std::string, const TreeNode*>>* out) const {
       for (const auto& child : dir.children) {
         const std::string path = prefix.empty() ? child->name : prefix + "/" + child->name;
         if (IsSkipped(path)) continue;
         if (child->kind == NodeKind::Directory) {
-          Status st = ExtractFiles(*child, path);
-          if (!st.ok()) return st;
+          CollectFiles(*child, path, out);
           continue;
         }
-        Status st = output->MakeDirs(prefix);
+        out->emplace_back(path, child.get());
+      }
+    }
+
+    // Streams every file to the output.  Files are visited in ascending
+    // XDVDFS start-sector order so sequential sources read in order and the
+    // SAF writer sees monotonically increasing offsets; inside a file a
+    // bounded window of sector reads/decodes runs on the worker pool while
+    // the commit to the writer stays strictly sequential and in-order, which
+    // keeps the produced bytes identical to the old single-threaded loop.
+    Status ExtractFiles(const TreeNode& dir, const std::string& prefix) {
+      std::vector<std::pair<std::string, const TreeNode*>> files;
+      files.reserve(dir.children.size());
+      CollectFiles(dir, prefix, &files);
+      std::sort(files.begin(), files.end(),
+                [](const std::pair<std::string, const TreeNode*>& a,
+                   const std::pair<std::string, const TreeNode*>& b) {
+                  if (a.second->source_offset != b.second->source_offset) {
+                    return a.second->source_offset < b.second->source_offset;
+                  }
+                  return a.first < b.first;
+                });
+
+      // 4 x 2 MiB slots: bounded peak memory, enough in-flight work to keep
+      // the pread+decode threads busy while the writer drains the window.
+      constexpr size_t kWindow = 4;
+      const size_t slot_bytes = static_cast<size_t>(kChunkSectors) * kSectorSize;
+      std::vector<std::vector<uint8_t>> slots(kWindow, std::vector<uint8_t>(slot_bytes));
+
+      struct Chunk {
+        uint64_t start_sector;
+        uint32_t sectors;
+        uint32_t in_sector;
+        size_t take;
+        size_t slot;
+      };
+
+      for (const auto& entry : files) {
+        const std::string& path = entry.first;
+        const TreeNode* node = entry.second;
+        const std::string parent = path.find('/') == std::string::npos
+                                       ? std::string()
+                                       : path.substr(0, path.find_last_of('/'));
+        Status st = output->MakeDirs(parent);
         if (!st.ok()) return st;
         std::unique_ptr<FileWriter> writer;
-        st = output->CreateFile(path, child->size, &writer);
+        st = output->CreateFile(path, node->size, &writer);
         if (!st.ok()) return st;
 
-        std::vector<uint8_t> buffer(static_cast<size_t>(kChunkSectors) * kSectorSize);
-        uint64_t remaining = child->size;
-        uint64_t offset = child->source_offset;
+        uint64_t remaining = node->size;
+        uint64_t offset = node->source_offset;
         while (remaining > 0) {
-          if (sink != nullptr && sink->IsCancelled()) return Fail(Code::Cancelled, "extraction cancelled");
-          const size_t take =
-              static_cast<size_t>(std::min<uint64_t>(remaining, buffer.size()));
-          // Read a whole number of sectors, then keep the valid bytes.
-          const uint64_t sectors = (take + kSectorSize - 1) / kSectorSize;
-          const uint64_t start_sector = offset / kSectorSize;
-          const uint32_t in_sector = static_cast<uint32_t>(offset % kSectorSize);
-          std::vector<uint8_t> raw(static_cast<size_t>(sectors) * kSectorSize);
-          st = source.ReadSectors(start_sector, static_cast<uint32_t>(sectors), raw.data());
+          if (sink != nullptr && sink->IsCancelled()) {
+            return Fail(Code::Cancelled, "extraction cancelled");
+          }
+          std::vector<Chunk> plan;
+          plan.reserve(kWindow);
+          uint64_t planned = 0;
+          while (plan.size() < kWindow && planned < remaining) {
+            const size_t take = static_cast<size_t>(
+                std::min<uint64_t>(remaining - planned, slot_bytes));
+            Chunk chunk;
+            chunk.start_sector = (offset + planned) / kSectorSize;
+            chunk.sectors = static_cast<uint32_t>((take + kSectorSize - 1) / kSectorSize);
+            chunk.in_sector = static_cast<uint32_t>((offset + planned) % kSectorSize);
+            chunk.take = take;
+            chunk.slot = plan.size();
+            plan.push_back(chunk);
+            planned += take;
+          }
+
+          // Parallel pread + container decode into disjoint slots.
+          st = ParallelFor(plan.size(), [&](size_t i) {
+            const Chunk& chunk = plan[i];
+            if (sink != nullptr && sink->IsCancelled()) {
+              return Fail(Code::Cancelled, "extraction cancelled");
+            }
+            return source.ReadSectors(chunk.start_sector, chunk.sectors, slots[chunk.slot].data());
+          });
           if (!st.ok()) return st;
-          std::memcpy(buffer.data(), raw.data() + in_sector, take);
-          st = writer->Append(buffer.data(), take);
-          if (!st.ok()) return st;
-          remaining -= take;
-          offset += take;
-          processed += take;
-          if (sink != nullptr) sink->OnProgress(processed, total_bytes, "Extracting files");
+
+          // Sequential, in-order commit (and progress) — the writer never
+          // observes the parallelism.
+          for (const Chunk& chunk : plan) {
+            st = writer->Append(slots[chunk.slot].data() + chunk.in_sector, chunk.take);
+            if (!st.ok()) return st;
+            remaining -= chunk.take;
+            offset += chunk.take;
+            processed += chunk.take;
+            if (sink != nullptr) sink->OnProgress(processed, total_bytes, "Extracting files");
+          }
         }
         st = writer->Close();
         if (!st.ok()) return st;

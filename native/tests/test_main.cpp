@@ -18,6 +18,9 @@
 #include "core/image_writer.h"
 #include "core/iso_tree.h"
 #include "core/job.h"
+#include "core/worker_pool.h"
+
+#include <atomic>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -452,6 +455,25 @@ void TestListFiles() {
   CHECK(std::string(buffer).find("data/deep/nested/file.bin") != std::string::npos);
 }
 
+// The bounded fork-join pool behind parallel extraction and compression:
+// full coverage of the index range, and the first failure propagated.
+void TestParallelFor() {
+  std::atomic<size_t> hits{0};
+  Status st = ParallelFor(64, [&](size_t i) {
+    if (i >= 64) return Fail(Code::Internal, "index out of range");
+    hits.fetch_add(1, std::memory_order_relaxed);
+    return Ok();
+  });
+  CHECK_OK(st);
+  CHECK(hits.load() == 64);
+
+  st = ParallelFor(256, [](size_t i) {
+    return i == 13 ? Fail(Code::IoError, "worker failed") : Ok();
+  });
+  CHECK(!st.ok());
+  CHECK(st.code == Code::IoError);
+}
+
 }  // namespace
 
 int main() {
@@ -471,6 +493,7 @@ int main() {
   TestPartPlan();
   TestSplitOfSmallImageIsOnePart();
   TestListFiles();
+  TestParallelFor();
 
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

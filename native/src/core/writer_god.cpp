@@ -28,6 +28,7 @@
 #include "core/image_source.h"
 #include "core/image_writer.h"
 #include "core/sha1.h"
+#include "core/worker_pool.h"
 
 namespace xiso {
 namespace {
@@ -185,12 +186,17 @@ class GodWriter : public ImageWriter {
         st = reader->ReadAt(first_data_block * kBlockSize,
                             static_cast<size_t>(data_blocks) * kBlockSize, data.data());
         if (!st.ok()) return st;
-        for (uint32_t b = 0; b < data_blocks; ++b) {
+        // Hash the content blocks across the worker pool: every slot in the
+        // SHT is written by exactly one worker and the table is consumed
+        // afterwards in order, so the hash chain is byte-identical to the
+        // sequential pass.
+        st = ParallelFor(data_blocks, [&](size_t b) {
           uint8_t digest[kSha1DigestSize];
-          Sha1::Hash(data.data() + static_cast<size_t>(b) * kBlockSize, kBlockSize, digest);
-          std::memcpy(sht_block.data() + static_cast<size_t>(b) * kSha1DigestSize, digest,
-                      kSha1DigestSize);
-        }
+          Sha1::Hash(data.data() + b * kBlockSize, kBlockSize, digest);
+          std::memcpy(sht_block.data() + b * kSha1DigestSize, digest, kSha1DigestSize);
+          return Ok();
+        });
+        if (!st.ok()) return st;
 
         const uint64_t sht_block_index = 1 + sht * (kDataBlocksPerSht + 1);
         st = inplace->WriteAt(sht_block_index * kBlockSize, sht_block.data(), kBlockSize);

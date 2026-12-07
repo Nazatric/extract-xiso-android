@@ -16,6 +16,7 @@
 
 #include "core/image_source.h"
 #include "core/image_writer.h"
+#include "core/worker_pool.h"
 
 namespace xiso {
 namespace {
@@ -46,16 +47,18 @@ struct BatchResult {
   uint8_t padding = 0;
 };
 
-// Compresses one batch of sectors in parallel-friendly fashion (simple, cache
-// friendly single-threaded pass; the NDK build keeps memory below 8 MiB).
+// Compresses one batch of sectors across the bounded worker pool.  Each
+// sector writes its own disjoint scratch row and its own slot in |results|,
+// and the caller then consumes |results| strictly in order, so the produced
+// container bytes are identical to the old sequential pass.
 template <typename CompressFn>
-void CompressBatch(const uint8_t* input, uint32_t count, uint8_t* scratch, size_t scratch_stride,
-                   std::vector<BatchResult>* results, CompressFn compress) {
-  results->clear();
-  for (uint32_t i = 0; i < count; ++i) {
-    BatchResult result;
-    const uint8_t* src = input + static_cast<size_t>(i) * kSectorSize;
-    uint8_t* dst = scratch + static_cast<size_t>(i) * scratch_stride;
+Status CompressBatch(const uint8_t* input, uint32_t count, uint8_t* scratch, size_t scratch_stride,
+                     std::vector<BatchResult>* results, CompressFn compress) {
+  results->assign(count, BatchResult{});
+  return ParallelFor(count, [&](size_t i) {
+    BatchResult& result = (*results)[i];
+    const uint8_t* src = input + i * kSectorSize;
+    uint8_t* dst = scratch + i * scratch_stride;
     const int produced = compress(src, dst, scratch_stride);
     if (produced > 0 && produced < static_cast<int>(kSectorSize)) {
       result.data = dst;
@@ -66,8 +69,8 @@ void CompressBatch(const uint8_t* input, uint32_t count, uint8_t* scratch, size_
       result.size = kSectorSize;
       result.compressed = false;
     }
-    results->push_back(result);
-  }
+    return Ok();
+  });
 }
 
 // ------------------------------------------------------------------- CCI
@@ -119,7 +122,8 @@ class CciWriter : public ImageWriter {
       const uint32_t chunk = static_cast<uint32_t>(std::min<uint64_t>(kChunkSectors, total - sector));
       st = stream.Read(sector, chunk, input.data());
       if (!st.ok()) return st;
-      CompressBatch(input.data(), chunk, scratch.data(), stride, &results, compress);
+      st = CompressBatch(input.data(), chunk, scratch.data(), stride, &results, compress);
+      if (!st.ok()) return st;
 
       for (uint32_t i = 0; i < chunk; ++i) {
         const BatchResult& result = results[i];
@@ -247,7 +251,9 @@ class CsoWriter : public ImageWriter {
     index.reserve(static_cast<size_t>(total + 1));
 
     const size_t bound = LZ4F_compressFrameBound(kSectorSize, &prefs);
-    std::vector<uint8_t> frame(bound);
+    // One frame buffer per sector in the batch: workers never share output
+    // memory and the in-order commit below reproduces the sequential bytes.
+    std::vector<std::vector<uint8_t>> frames(kChunkSectors, std::vector<uint8_t>(bound));
     std::vector<uint8_t> input(static_cast<size_t>(kChunkSectors) * kSectorSize);
 
     // The index sits directly after the header; it is rewritten at the end.
@@ -264,18 +270,26 @@ class CsoWriter : public ImageWriter {
       const uint32_t chunk = static_cast<uint32_t>(std::min<uint64_t>(kChunkSectors, total - sector));
       st = stream.Read(sector, chunk, input.data());
       if (!st.ok()) return st;
-      for (uint32_t i = 0; i < chunk; ++i) {
-        const uint8_t* src = input.data() + static_cast<size_t>(i) * kSectorSize;
-        index.push_back(static_cast<uint32_t>(position >> 2));
+      std::vector<size_t> produced_sizes(chunk);
+      st = ParallelFor(chunk, [&](size_t i) {
+        const uint8_t* src = input.data() + i * kSectorSize;
         const size_t produced =
-            LZ4F_compressFrame(frame.data(), frame.size(), src, kSectorSize, &prefs);
+            LZ4F_compressFrame(frames[i].data(), frames[i].size(), src, kSectorSize, &prefs);
         if (LZ4F_isError(produced)) {
           return Fail(Code::Internal, std::string("LZ4 frame compression failed: ") +
                                           LZ4F_getErrorName(produced));
         }
+        produced_sizes[i] = produced;
+        return Ok();
+      });
+      if (!st.ok()) return st;
+      for (uint32_t i = 0; i < chunk; ++i) {
+        const uint8_t* src = input.data() + static_cast<size_t>(i) * kSectorSize;
+        index.push_back(static_cast<uint32_t>(position >> 2));
+        const size_t produced = produced_sizes[i];
         if (produced < kSectorSize) {
           index.back() |= 0x80000000u;
-          st = writer.WriteAt(position, frame.data(), produced);
+          st = writer.WriteAt(position, frames[i].data(), produced);
           if (!st.ok()) return st;
           // Every block must start on a 4-byte boundary, because the index
           // stores "offset >> 2".

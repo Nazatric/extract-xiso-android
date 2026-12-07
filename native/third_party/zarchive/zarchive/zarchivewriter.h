@@ -71,6 +71,8 @@ private:
 	// writes and compression
 	std::vector<uint8_t> m_currentWriteBuffer;
 	std::vector<uint8_t> m_compressionBuffer;
+	// Reused ZSTD context (multi-threaded compression, one per writer).
+	struct ZSTD_CCtx_s* m_cctx{ nullptr };
 	uint64_t m_currentCompressedWriteIndex{ 0 }; // output file write index
 	uint64_t m_currentInputOffset{ 0 }; // current offset within uncompressed file data
 	// uncompressed-to-compressed offset records

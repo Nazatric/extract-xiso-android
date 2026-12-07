@@ -11,6 +11,15 @@ endif()
 option(XISO_BUILD_TESTS "Build the native engine test suite" ON)
 option(XISO_JNI "Build the JNI bridge (Android only)" OFF)
 
+# Release-only: thin LTO across the engine plus hidden visibility, so the
+# shipped libxiso_engine.so keeps exactly what the JNI surface touches.
+# AGP builds the release variants with CMAKE_BUILD_TYPE=Release; host test
+# builds are not Android and never see these flags.
+set(XISO_LTO_FLAGS)
+if(ANDROID AND CMAKE_BUILD_TYPE STREQUAL "Release")
+  set(XISO_LTO_FLAGS -flto=thin -fvisibility=hidden)
+endif()
+
 set(TP "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 
 # ---------------------------------------------------------------- third party
@@ -55,9 +64,22 @@ target_include_directories(xiso_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(xiso_engine PUBLIC lz4 zstd zarchive)
 
 if(ANDROID)
-  target_compile_options(xiso_engine PRIVATE -O3 -ffunction-sections -fdata-sections)
+  target_compile_options(xiso_engine PRIVATE -O3 -ffunction-sections -fdata-sections ${XISO_LTO_FLAGS})
 else()
   target_compile_options(xiso_engine PRIVATE -O3)
+endif()
+
+if(XISO_LTO_FLAGS)
+  foreach(target lz4 zstd zarchive_sha zarchive)
+    target_compile_options(${target} PRIVATE ${XISO_LTO_FLAGS})
+  endforeach()
+endif()
+
+# arm64: enable the ARMv8 crypto/NEON feature set so SHA-1 and the stream
+# paths can use the wide SIMD/crypto instructions available on every
+# arm64-v8a device the APK ships to.
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+  target_compile_options(xiso_engine PRIVATE -march=armv8-a+crypto)
 endif()
 
 if(XISO_JNI)
@@ -80,8 +102,9 @@ if(XISO_JNI)
     -Wl,--exclude-libs,ALL
     -Wl,-z,max-page-size=16384
     -Wl,--build-id=sha1
+    ${XISO_LTO_FLAGS}
   )
-  target_compile_options(xiso_jni PRIVATE -O3 -fvisibility=hidden -ffunction-sections -fdata-sections)
+  target_compile_options(xiso_jni PRIVATE -O3 -fvisibility=hidden -ffunction-sections -fdata-sections ${XISO_LTO_FLAGS})
   set_target_properties(xiso_jni PROPERTIES OUTPUT_NAME "xiso_engine")
 endif()
 

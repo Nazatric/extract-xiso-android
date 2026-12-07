@@ -55,8 +55,12 @@ int64_t SysPread(int fd, void* buf, size_t size, uint64_t offset) {
 #ifdef _WIN32
   if (_lseeki64(fd, static_cast<OffsetT>(offset), SEEK_SET) < 0) return -1;
   return static_cast<int64_t>(_read(fd, buf, static_cast<unsigned>(size)));
+#elif defined(__LP64__)
+  // LP64 off_t is already 64-bit; pread == pread64.
+  return static_cast<int64_t>(::pread(fd, buf, size, static_cast<off_t>(offset)));
 #else
-  return static_cast<int64_t>(::pread(fd, buf, size, static_cast<OffsetT>(offset)));
+  // 32-bit ABIs: explicit 64-bit offsets so multi-gigabyte XISOs stay correct.
+  return static_cast<int64_t>(::pread64(fd, buf, size, static_cast<off64_t>(offset)));
 #endif
 }
 
@@ -64,8 +68,10 @@ int64_t SysPwrite(int fd, const void* buf, size_t size, uint64_t offset) {
 #ifdef _WIN32
   if (_lseeki64(fd, static_cast<OffsetT>(offset), SEEK_SET) < 0) return -1;
   return static_cast<int64_t>(_write(fd, buf, static_cast<unsigned>(size)));
+#elif defined(__LP64__)
+  return static_cast<int64_t>(::pwrite(fd, buf, size, static_cast<off_t>(offset)));
 #else
-  return static_cast<int64_t>(::pwrite(fd, buf, size, static_cast<OffsetT>(offset)));
+  return static_cast<int64_t>(::pwrite64(fd, buf, size, static_cast<off64_t>(offset)));
 #endif
 }
 
@@ -74,9 +80,14 @@ uint64_t SysFileSize(int fd) {
   struct _stat64 st{};
   if (_fstat64(fd, &st) != 0) return 0;
   return static_cast<uint64_t>(st.st_size);
-#else
+#elif defined(__LP64__)
   struct stat st{};
   if (::fstat(fd, &st) != 0) return 0;
+  return static_cast<uint64_t>(st.st_size);
+#else
+  // 32-bit ABIs: stat64 keeps st_size correct past 2 GiB.
+  struct stat64 st{};
+  if (::fstat64(fd, &st) != 0) return 0;
   return static_cast<uint64_t>(st.st_size);
 #endif
 }

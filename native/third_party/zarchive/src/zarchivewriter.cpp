@@ -11,6 +11,7 @@
 
 #include <cassert>
 #include <algorithm>
+#include <thread>
 
 ZArchiveWriter::ZArchiveWriter(CB_NewOutputFile cbNewOutputFile, CB_WriteOutputData cbWriteOutputData, void* ctx) : m_cbCtx(ctx), m_cbNewOutputFile(cbNewOutputFile), m_cbWriteOutputData(cbWriteOutputData)
 {
@@ -22,6 +23,11 @@ ZArchiveWriter::ZArchiveWriter(CB_NewOutputFile cbNewOutputFile, CB_WriteOutputD
 ZArchiveWriter::~ZArchiveWriter()
 {
 	free(m_mainShaCtx);
+	if (m_cctx != nullptr)
+	{
+		ZSTD_freeCCtx(m_cctx);
+		m_cctx = nullptr;
+	}
 }
 
 ZArchiveWriter::PathNode* ZArchiveWriter::GetNodeByPath(ZArchiveWriter::PathNode* root, std::string_view path)
@@ -139,7 +145,21 @@ void ZArchiveWriter::StoreBlock(const uint8_t* uncompressedData)
 	// compress and store
 	uint64_t compressedWriteOffset = GetCurrentOutputOffset();
 	m_compressionBuffer.resize(ZSTD_compressBound(_ZARCHIVE::COMPRESSED_BLOCK_SIZE));
-	size_t outputSize = ZSTD_compress(m_compressionBuffer.data(), m_compressionBuffer.size(), uncompressedData, _ZARCHIVE::COMPRESSED_BLOCK_SIZE, 6);
+	if (m_cctx == nullptr)
+	{
+		// min(4, max(2, cores/2)) workers, matching the engine's pool.
+		unsigned workers = std::thread::hardware_concurrency();
+		if (workers == 0) workers = 4;
+		workers /= 2;
+		if (workers < 2) workers = 2;
+		if (workers > 4) workers = 4;
+		m_cctx = ZSTD_createCCtx();
+		ZSTD_CCtx_setParameter(m_cctx, ZSTD_c_compressionLevel, 6);
+		ZSTD_CCtx_setParameter(m_cctx, ZSTD_c_nbWorkers, static_cast<int>(workers));
+	}
+	// Reusing the CCtx keeps the worker pool and its scratch alive across
+	// blocks instead of rebuilding them for every 2 MiB chunk.
+	size_t outputSize = ZSTD_compressCCtx(m_cctx, m_compressionBuffer.data(), m_compressionBuffer.size(), uncompressedData, _ZARCHIVE::COMPRESSED_BLOCK_SIZE, 6);
 	assert(outputSize >= 0);
 	if (outputSize >= _ZARCHIVE::COMPRESSED_BLOCK_SIZE)
 	{
