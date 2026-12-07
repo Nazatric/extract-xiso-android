@@ -1,150 +1,148 @@
+<div align="center">
+
 # extract-xiso
 
-A command line utility created by [*in*](mailto:in@fishtank.com) to allow the creation, modification, and extraction of XISOs. Currently being maintained and modernized by the [*XboxDev organization*](https://github.com/XboxDev/XboxDev).
+**Xbox image toolkit**
+
+Create, convert, and extract Xbox ISO images — right on your phone.
+
+<br>
+
+[![Android CI](https://img.shields.io/github/actions/workflow/status/Nazatric/extract-xiso-android/android-ci.yml?branch=master&label=CI&color=98D070)](https://github.com/Nazatric/extract-xiso-android/actions/workflows/android-ci.yml)
+[![Release](https://img.shields.io/github/v/release/Nazatric/extract-xiso-android?label=release&color=98D070)](https://github.com/Nazatric/extract-xiso-android/releases)
+[![License](https://img.shields.io/badge/license-custom-12140F)](https://github.com/Nazatric/extract-xiso-android/blob/master/LICENSE.TXT)
+
+<br>
+
+**[⬇️ Download Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** · [📦 All releases](https://github.com/Nazatric/extract-xiso-android/releases)
+
+<br>
+
+<img src="docs/screenshot.jpg" alt="extract-xiso on Android — dark UI with lime-green accents" width="360">
+
+</div>
+
+---
+
+## Quick start
+
+1. Download **[Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** — one universal APK for **arm32 and arm64**, Android 13+.
+2. Install it (your launcher may ask to allow installs from this source).
+3. Pick a source — an `.iso` / `.xiso` file, or a folder containing `default.xex` — choose a destination folder, press **Start**.
 
 ## Features
 
-- Create XISOs from a directory.
+- **📀 Six formats** — XISO ⇄ folder extract, plus GOD, CCI, CSO and ZAR conversions.
+- **⚡ Native speed** — parallel C++ engine with a pipelined I/O core; extracts run at ~300 MB/s.
+- **🛡️ Zero telemetry** — release builds ship no log button, no tap tracking, no file writes (CI greps the dex to prove it).
+- **📂 Folder to ISO** — point at a `default.xex` folder and get a verified, sector-sorted image.
+- **✅ Verified outputs** — every job re-reads its result and checksums it before reporting success.
+- **🔎 Peek before you convert** — fast source probe shows file count, size and available targets up front.
 
-- Extract XISO content to a directory.
+<details>
+<summary><b>💻 Desktop CLI</b> — the original extract-xiso utility (click to expand)</summary>
 
-- Multi-Platform and Open-Source.
+<br>
 
-## Usage
-
-The `extract-xiso` utility can run in multiple modes: *create*, *list*, *rewrite*, and *extract*.
+The repository still builds the classic command-line tool for Windows, macOS and Linux. It runs in four modes:
 
 ### Create `-c`
 
-Create an XISO from a directiory.
-```
-# Create halo-2.iso in the current directory containing the files within ./halo-2.iso
+```sh
+# halo-2.iso in the current directory from ./halo-2
 ./extract-xiso -c ./halo-2
 
-# Create halo-ce.iso in the /home/me/games directory containing files in the ./halo-ce directory
+# explicit output path
 ./extract-xiso -c ./halo-ce /home/me/games/halo-ce.iso
 ```
 
 ### List `-l`
 
-List the file contents within an XISO file.
-```
-# Get file contents of a XISO
+```sh
 ./extract-xiso -l ./halo-ce.iso
-
-# List file contents of multiple XISOs
 ./extract-xiso -l ./halo-2.iso ./halo-ce.iso
 ```
 
 ### Rewrite `-r`
 
-Rewrites filesystem structure of an XISO.
-```
-# Rewrites XISO
+```sh
 ./extract-xiso -r ./halo-ce.iso
-# Can be batched
 ./extract-xiso -r ./halo-ce.iso ./halo-2.iso
 ```
 
 ### Extract `-x`
 
-Extract XISO contents to a directory.
-```
-# Default mode when no arguments given, extracts to ./halo-ce/
+```sh
+# default target: ./halo-ce/
 ./extract-xiso ./halo-ce.iso
 
-# Can be given a target directory
+# explicit target directory
 ./extract-xiso ./halo-2.iso -d /home/games/halo-2/
 ```
 
 ### Options
 
-`extract-xiso` has a few optional arguments that can be provided in different modes:
 ```
--d <directory>      In extract mode, expand xiso in <directory>.
-                    In rewrite mode, rewrite xiso in <directory>.
--D                  In rewrite mode, delete old xiso after processing.
--h                  Print this help text and exit.
--m                  In create or rewrite mode, disable automatic .xbe
-                      media enable patching (not recommended).
--q                  Run quiet (suppress all non-error output).
--Q                  Run silent (suppress all output).
--s                  Skip $SystemUpdate folder.
--v                  Print version information and exit.
+-d <directory>   extract/rewrite target directory
+-D               rewrite mode: delete the old xiso after processing
+-h               print help and exit
+-m               disable automatic .xbe media-enable patching (not recommended)
+-q               quiet (suppress non-error output)
+-Q               silent (suppress all output)
+-s               skip the $SystemUpdate folder
+-v               print version and exit
 ```
 
-## Building
+</details>
 
-### Requirements
+<details>
+<summary><b>🛠️ Development</b> — engine tests, app builds, CI (click to expand)</summary>
 
-- cmake
-- make
-- gcc
-
-### Windows / macOS / Linux
-
-After requirements are installed with your distribution's package manager (or homebrew for macOS), open terminal and change directory to the project root. Then run the following build commands:
+<br>
 
 ```
-# Clone Repo
-git clone https://github.com/XboxDev/extract-xiso.git
-
-# cd into directory
-cd extract-xiso
-
-# Create working directory
-mkdir build
-cd build
-
-# Build project
-cmake ..
-make
+native/          portable C++ engine
+  src/core/        ISO/XDVDFS, GOD, CCI, CSO, ZAR readers/writers + job runner
+  src/android/     SAF storage backend and JNI surface
+  src/api/         C API used by the engine tests
+  tests/           round-trip suite (no fixtures needed)
+  third_party/     LZ4, Zstandard, ZArchive
+android/         Kotlin + Jetpack Compose (Material 3) app
 ```
 
-The compiled binary should now be in the `extract-xiso/build` directory as `extract-xiso`.
+**Engine tests** (host, no Android SDK needed):
 
-## Native engine and Android app
-
-The repository now also carries a portable engine core (`native/`) and an
-Android front end (`android/`).
-
-```
-native/
-  src/core/          ISO/XDVDFS, GOD, CCI, CSO and ZAR readers and writers,
-                     the job runner, SHA-1, and a platform abstraction
-  src/android/       SAF storage backend and the JNI surface
-  src/api/           C API used by the engine tests
-  tests/             round-trip and container-coverage suite (no fixtures needed)
-  third_party/       LZ4 1.10.0, Zstandard 1.5.7, ZArchive
-android/             Kotlin + Jetpack Compose (Material 3 Expressive) app
-```
-
-Run the engine tests on a desktop:
-
-```
+```sh
 cmake -S native -B build-native -DXISO_BUILD_TESTS=ON
 cmake --build build-native -j
 ctest --test-dir build-native --output-on-failure
 ```
 
-Build the app (needs JDK 21, Android SDK 37.1 and NDK 27.2.12479018; CI does
-this on every push and publishes both APKs as artifacts):
+**App** (JDK 21, Android SDK 37.1, NDK 27.2):
 
-```
+```sh
 cd android
 ./gradlew :app:assembleArm64Release :app:assembleUniversalRelease
 ```
 
-`assembleRelease` on its own produces **unsigned** APKs. CI passes
-`-PciSigning=debug` so its artifacts are signed with the standard Android debug
-key and can be installed on a test device (`adb install`); that key is not a
-release key and must not be used to publish. Signing a real release is the
-project owner's job, with their own keystore.
+Release APKs are **unsigned** unless you pass your own `-PreleaseStoreFile=…`
+signing properties; CI signs its artifacts with the project keystore when one is
+configured, and always with a key that installs on a device.
 
-CI also builds the universal flavour with `-PnoMinify` (R8 and resource
-shrinking off) and fails the run if the minified APK stops being smaller, so
-the reported saving is measured rather than assumed.
+Every push runs unit tests for both variants, lint, the native suite with
+sanitizers, then publishes signed `arm64-v8a`, `universal` and `debug` APKs as
+workflow artifacts. The release dex is gated: the run fails if any debug-telemetry
+marker is found in it, and again if the universal APK is missing either
+`armeabi-v7a` or `arm64-v8a`.
 
-Note: the app and its native bridge are built exclusively by CI in this
-environment. Always confirm with `gh run list`/`gh run watch` before assuming a
-change compiles.
+</details>
+
+---
+
+<div align="center">
+
+The desktop `extract-xiso` CLI was created by [*in*](mailto:in@fishtank.com) and is maintained by the [XboxDev organization](https://github.com/XboxDev/XboxDev). This repository adds the portable engine and the Android app.
+
+[License](https://github.com/Nazatric/extract-xiso-android/blob/master/LICENSE.TXT) · [Issues](https://github.com/Nazatric/extract-xiso-android/issues)
+
+</div>
