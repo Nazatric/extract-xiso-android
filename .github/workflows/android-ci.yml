@@ -115,10 +115,75 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           }
 
+      # The project owner stores the release keystore in repository secrets.
+      # The exact secret names vary, so the common conventions are probed here
+      # (values are never echoed; only the outcome is).  Without a keystore the
+      # build falls back to -PciSigning=debug, which still yields installable
+      # APKs.
+      - name: Prepare release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          store_b64=""
+          for candidate in \
+            "$KEYSTORE_BASE64" "$RELEASE_KEYSTORE_BASE64" "$ANDROID_KEYSTORE_BASE64" \
+            "$UPLOAD_KEYSTORE_BASE64" "$SIGNING_KEYSTORE_BASE64" "$KEYSTORE"; do
+            if [ -n "$candidate" ]; then store_b64="$candidate"; break; fi
+          done
+          if [ -z "$store_b64" ]; then
+            echo "::notice title=Release signing::no keystore secret found (tried KEYSTORE_BASE64, RELEASE_KEYSTORE_BASE64, ANDROID_KEYSTORE_BASE64, UPLOAD_KEYSTORE_BASE64, SIGNING_KEYSTORE_BASE64, KEYSTORE); release APKs will be signed with the debug key"
+            exit 0
+          fi
+          store="$RUNNER_TEMP/release.keystore"
+          if printf '%s' "$store_b64" | base64 -d -i > "$store" 2>/dev/null && [ -s "$store" ]; then
+            echo "keystore decoded from base64 ($(wc -c < "$store") bytes)"
+          else
+            # Some secrets hold the keystore bytes directly instead of base64.
+            printf '%s' "$store_b64" > "$store"
+            echo "keystore taken from the secret as-is ($(wc -c < "$store") bytes)"
+          fi
+          password="${KEYSTORE_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+          password="${password:-$KEYSTORE_PASS}"
+          key_alias="${KEY_ALIAS:-$RELEASE_KEY_ALIAS}"
+          key_password="${KEY_PASSWORD:-$RELEASE_KEY_PASSWORD}"
+          key_password="${key_password:-$password}"
+          if [ -z "$password" ] || [ -z "$key_alias" ]; then
+            echo "::error title=Release signing::a keystore secret was found, but a password secret (KEYSTORE_PASSWORD / RELEASE_KEYSTORE_PASSWORD / KEYSTORE_PASS) or alias secret (KEY_ALIAS / RELEASE_KEY_ALIAS) is missing"
+            exit 1
+          fi
+          {
+            echo "XISO_STORE_FILE=$store"
+            echo "XISO_STORE_PASSWORD=$password"
+            echo "XISO_KEY_ALIAS=$key_alias"
+            echo "XISO_KEY_PASSWORD=$key_password"
+          } >> "$GITHUB_ENV"
+          echo "::notice title=Release signing::release APKs will be signed with the project keystore (alias: $key_alias)"
+
       - name: Assemble release APKs
         working-directory: android
         run: |
-          ./gradlew --no-daemon -PciSigning=debug \
+          SIGN_ARGS=()
+          if [ -n "${XISO_STORE_FILE:-}" ]; then
+            SIGN_ARGS+=(
+              "-PreleaseStoreFile=$XISO_STORE_FILE"
+              "-PreleaseStorePass=$XISO_STORE_PASSWORD"
+              "-PreleaseKeyAlias=$XISO_KEY_ALIAS"
+              "-PreleaseKeyPass=$XISO_KEY_PASSWORD"
+            )
+          fi
+          ./gradlew --no-daemon -PciSigning=debug "${SIGN_ARGS[@]}" \
             :app:assembleArm64Release :app:assembleUniversalRelease
 
       - name: Collect APKs

@@ -60,11 +60,18 @@ android {
         }
     }
 
-    // CI has no release keystore. With -PciSigning=debug the release APKs are
-    // signed with the throwaway Android debug key so they can actually be
-    // installed for testing; without that property they stay unsigned, and a
-    // real release must be signed with the project's own key.
+    // CI has no release keystore of its own.  Three signing modes, in order:
+    //  1. -PreleaseStoreFile=... (plus store/key password and alias) signs
+    //     with the project's real keystore — the workflow decodes it from the
+    //     repository secrets and passes the properties through.
+    //  2. -PciSigning=debug signs with the throwaway Android debug key so the
+    //     artifacts can still be installed for testing.
+    //  3. neither: the release APKs come out unsigned.
     val ciSigning = providers.gradleProperty("ciSigning").getOrElse("") == "debug"
+    val releaseStoreFile = providers.gradleProperty("releaseStoreFile").getOrElse("")
+    val releaseStorePass = providers.gradleProperty("releaseStorePass").getOrElse("")
+    val releaseKeyAlias = providers.gradleProperty("releaseKeyAlias").getOrElse("")
+    val releaseKeyPass = providers.gradleProperty("releaseKeyPass").getOrElse("")
 
     // ABI flavours: the default download only carries arm64-v8a, the universal
     // build adds armeabi-v7a and x86_64 for emulators and old devices.
@@ -80,6 +87,17 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseStoreFile.isNotEmpty()) {
+            create("projectRelease") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePass
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPass
+            }
+        }
+    }
+
     buildTypes {
         release {
             // -PnoMinify builds the same release variant without R8 or resource
@@ -91,7 +109,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (ciSigning) signingConfigs.getByName("debug") else null
+            signingConfig = when {
+                releaseStoreFile.isNotEmpty() -> signingConfigs.getByName("projectRelease")
+                ciSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
             ndk {
                 debugSymbolLevel = "none"
             }
