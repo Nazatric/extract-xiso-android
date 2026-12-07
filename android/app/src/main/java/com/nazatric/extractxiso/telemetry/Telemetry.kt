@@ -2,14 +2,12 @@ package com.nazatric.extractxiso.telemetry
 
 import android.app.Application
 import android.content.Context
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import com.nazatric.extractxiso.BuildConfig
 import com.nazatric.extractxiso.core.AppSettings
-import kotlinx.coroutines.CoroutineContext
-import kotlinx.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** The three rolling files (plus device info and logcat at export time). */
 enum class TelemetryChannel(val fileName: String) {
@@ -99,14 +97,17 @@ object Telemetry {
 fun Modifier.telemetryTaps(screen: String): Modifier {
     if (!BuildConfig.DEBUG) return this
     return this.pointerInput(screen) {
+        // awaitPointerEvent is a member of the restricted pointer scope, so
+        // this runs without fighting the restricted-suspending-function rules.
         awaitPointerEventScope {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
+            while (true) {
+                val event = awaitPointerEvent()
+                val down = event.changes.firstOrNull { it.pressed } ?: continue
                 Telemetry.tap(screen, "root", down.position.x, down.position.y)
                 // Drain the rest of the gesture so one touch logs once.
-                while (true) {
-                    val event = awaitPointerEvent()
-                    if (event.changes.none { it.pressed }) break
+                var pressed = true
+                while (pressed) {
+                    pressed = awaitPointerEvent().changes.any { it.pressed }
                 }
             }
         }

@@ -25,7 +25,7 @@ class ExtractXisoApplication : Application() {
     // the telemetry object is never even referenced there.
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO +
-            (if (BuildConfig.DEBUG) Telemetry.coroutineContext() else kotlinx.coroutines.EmptyCoroutineContext),
+            (if (BuildConfig.DEBUG) Telemetry.coroutineContext() else kotlin.coroutines.EmptyCoroutineContext),
     )
 
     override fun onCreate() {

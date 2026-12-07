@@ -3,8 +3,8 @@ package com.nazatric.extractxiso.telemetry
 import android.app.Application
 import android.content.Context
 import com.nazatric.extractxiso.core.AppSettings
-import kotlinx.coroutines.CoroutineContext
-import kotlinx.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * Release no-op: `enabled` is false, every facade entry point short-circuits

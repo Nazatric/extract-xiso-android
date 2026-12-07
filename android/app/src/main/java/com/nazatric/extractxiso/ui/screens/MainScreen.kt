@@ -576,9 +576,9 @@ private fun FormatSelector(
         FormatGrid(
             targets = available,
             selected = ui.target,
-            onSelect = {
+            onSelect = { picked ->
                 if (BuildConfig.DEBUG) Telemetry.tap("main", "target-format")
-                onTargetPicked()
+                onTargetPicked(picked)
             },
         )
         val selected = ui.target

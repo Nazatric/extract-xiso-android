@@ -64,7 +64,7 @@ object JobController {
 
     fun enqueue(item: QueueItem) {
         _queue.value = _queue.value + item
-        if (BuildConfig.DEBUG) Telemetry.queue("enqueue one target=${item.target.kind}")
+        if (BuildConfig.DEBUG) Telemetry.queue("enqueue one target=${item.target.name}")
     }
 
     fun enqueueAll(items: List<QueueItem>) {
@@ -151,7 +151,7 @@ object JobController {
      * A negative answer means the source could not be read.
      */
     fun estimate(uri: String, target: OutputKind, split: Boolean): EstimateResult {
-        if (BuildConfig.DEBUG) Telemetry.engine("estimate enter target=${target.kind} split=$split")
+        if (BuildConfig.DEBUG) Telemetry.engine("estimate enter target=${target.name} split=$split")
         val startedAt = SystemClock.elapsedRealtime()
         val parts = IntArray(1)
         val bytes = NativeEngine.nativeEstimate(uri, target.code, split, parts)
@@ -199,7 +199,7 @@ object JobController {
     private suspend fun runOne(item: QueueItem) {
         val startedAt = SystemClock.elapsedRealtime()
         if (BuildConfig.DEBUG) {
-            Telemetry.engine("convert start id=${item.id} target=${item.target.kind} source=${item.source}")
+            Telemetry.engine("convert start id=${item.id} target=${item.target.name} source=${item.source}")
         }
         _currentId.value = item.id
         update(item.id) {

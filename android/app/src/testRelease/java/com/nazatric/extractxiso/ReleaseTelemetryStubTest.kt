@@ -2,7 +2,7 @@ package com.nazatric.extractxiso
 
 import com.nazatric.extractxiso.telemetry.Telemetry
 import com.nazatric.extractxiso.telemetry.TelemetryChannel
-import kotlinx.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
