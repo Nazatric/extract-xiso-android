@@ -126,8 +126,9 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
-            // Side-by-side install with the release app.
-            resValue("string", "app_name", "extract-xiso Debug")
+            // Side-by-side install with the release app: the debug source
+            // set carries its own app_name (resValue needs an extra AGP
+            // feature flag, a plain source-set resource does not).
             // Debug-only provenance for the telemetry device report; release
             // never carries these fields.
             buildConfigField(
