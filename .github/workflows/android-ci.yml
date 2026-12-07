@@ -168,9 +168,27 @@ jobs:
                   f"({(plain - shrunk) / 1024 / 1024:.2f} MiB) on the universal build.\n"
               )
           print(f"unminified={plain} minified={shrunk} saved={saved:.1f}%")
+          # Annotations are readable through the API and the run page, which
+          # keeps the numbers visible without downloading anything.
+          print(
+              f"::notice title=APK sizes::universal minified {shrunk:,} B, "
+              f"unminified {plain:,} B, saved {saved:.1f}%"
+          )
           if shrunk >= plain:
               raise SystemExit("release APK is not smaller than the unminified one")
           PY
+
+      # The filename check above only proves apksigner was not "unsigned"; this
+      # proves the APKs really carry a signature a device will accept.
+      - name: Verify APK signatures
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -x "$APKSIGNER" || { echo "apksigner missing"; exit 1; }
+          for apk in artifacts/extract-xiso-android-arm64-v8a.apk \
+                     artifacts/extract-xiso-android-universal.apk; do
+            "$APKSIGNER" verify --verbose --print-certs "$apk" | grep -E "Verified using|Signer #1 certificate DN" || {
+              echo "$apk is not correctly signed"; exit 1; }
+          done
 
       - name: Upload arm64-v8a APK
         uses: actions/upload-artifact@v4
