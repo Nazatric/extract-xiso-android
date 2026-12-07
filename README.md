@@ -14,7 +14,7 @@ Make, convert, and open Xbox ISOs — from your phone.
 
 <br>
 
-**[⬇️ Download Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** · [📦 All releases](https://github.com/Nazatric/extract-xiso-android/releases)
+**[⬇️ Download Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** · [📦 All releases](https://github.com/Nazatric/extract-xiso-android/releases) · **[💚 Sponsor](docs/sponsor.html)**
 
 <br>
 
