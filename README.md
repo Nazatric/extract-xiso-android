@@ -4,7 +4,7 @@
 
 **Xbox image toolkit**
 
-Create, convert, and extract Xbox ISO images — right on your phone.
+Make, convert, and open Xbox ISOs — from your phone.
 
 <br>
 
@@ -18,7 +18,11 @@ Create, convert, and extract Xbox ISO images — right on your phone.
 
 <br>
 
-<img src="docs/screenshot.jpg" alt="extract-xiso on Android — dark UI with lime-green accents" width="360">
+<p>
+  <img src="docs/setup.jpg" width="340" alt="Choose a source, a destination and a format, then press Start">
+  &nbsp;
+  <img src="docs/converting.jpg" width="340" alt="The queue running a job with live progress and speed">
+</p>
 
 </div>
 
@@ -26,25 +30,25 @@ Create, convert, and extract Xbox ISO images — right on your phone.
 
 ## Quick start
 
-1. Download **[Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** — one universal APK for **arm32 and arm64**, Android 13+.
-2. Install it (your launcher may ask to allow installs from this source).
-3. Pick a source — an `.iso` / `.xiso` file, or a folder containing `default.xex` — choose a destination folder, press **Start**.
+1. Download **[Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** — one install for both **arm32 and arm64** phones (Android 13+).
+2. Open it — if Android asks, allow installs from this source.
+3. Pick a source (an `.iso` / `.xiso`, or a folder with `default.xex` in it), choose where things should go, and press **Start**.
 
 ## Features
 
-- **📀 Six formats** — XISO ⇄ folder extract, plus GOD, CCI, CSO and ZAR conversions.
-- **⚡ Native speed** — parallel C++ engine with a pipelined I/O core; extracts run at ~300 MB/s.
-- **🛡️ Zero telemetry** — release builds ship no log button, no tap tracking, no file writes (CI greps the dex to prove it).
-- **📂 Folder to ISO** — point at a `default.xex` folder and get a verified, sector-sorted image.
-- **✅ Verified outputs** — every job re-reads its result and checksums it before reporting success.
-- **🔎 Peek before you convert** — fast source probe shows file count, size and available targets up front.
+- **📀 Six formats** — XISO ⇄ folder extract, plus GOD, CCI, CSO and ZAR whenever you need them.
+- **⚡ Properly fast** — a parallel native engine underneath; extracts sail along at around 300 MB/s.
+- **🛡️ Nothing watching you** — release builds carry no analytics, no log files, no creep. CI double-checks the APK to keep it honest.
+- **📂 Folder in, ISO out** — point it at a `default.xex` folder and it builds you a clean, verified image.
+- **✅ Done means verified** — every job re-reads what it wrote and checksums it before calling itself finished.
+- **🔎 A quick look first** — file count, size and sensible formats, before you commit to anything.
 
 <details>
-<summary><b>💻 Desktop CLI</b> — the original extract-xiso utility (click to expand)</summary>
+<summary><b>💻 Desktop CLI</b> — the original extract-xiso, if you prefer a terminal (click to expand)</summary>
 
 <br>
 
-The repository still builds the classic command-line tool for Windows, macOS and Linux. It runs in four modes:
+Prefer the command line? This repo still builds the classic tool for Windows, macOS and Linux. It runs in four modes:
 
 ### Create `-c`
 
@@ -96,9 +100,11 @@ The repository still builds the classic command-line tool for Windows, macOS and
 </details>
 
 <details>
-<summary><b>🛠️ Development</b> — engine tests, app builds, CI (click to expand)</summary>
+<summary><b>🛠️ Development</b> — engine tests, app builds and what CI does (click to expand)</summary>
 
 <br>
+
+Everything a contributor needs — the short version:
 
 ```
 native/          portable C++ engine
@@ -110,7 +116,7 @@ native/          portable C++ engine
 android/         Kotlin + Jetpack Compose (Material 3) app
 ```
 
-**Engine tests** (host, no Android SDK needed):
+**Engine tests** — run anywhere, no Android SDK required:
 
 ```sh
 cmake -S native -B build-native -DXISO_BUILD_TESTS=ON
@@ -118,30 +124,29 @@ cmake --build build-native -j
 ctest --test-dir build-native --output-on-failure
 ```
 
-**App** (JDK 21, Android SDK 37.1, NDK 27.2):
+**The app** — needs JDK 21, Android SDK 37.1 and NDK 27.2:
 
 ```sh
 cd android
 ./gradlew :app:assembleArm64Release :app:assembleUniversalRelease
 ```
 
-Release APKs are **unsigned** unless you pass your own `-PreleaseStoreFile=…`
-signing properties; CI signs its artifacts with the project keystore when one is
-configured, and always with a key that installs on a device.
+Out of the box those release APKs are **unsigned** — pass your own
+`-PreleaseStoreFile=…` signing properties to sign them properly. CI signs its
+artifacts with the project keystore when one is configured, so anything it
+publishes installs straight away.
 
-Every push runs unit tests for both variants, lint, the native suite with
-sanitizers, then publishes signed `arm64-v8a`, `universal` and `debug` APKs as
-workflow artifacts. The release dex is gated: the run fails if any debug-telemetry
-marker is found in it, and again if the universal APK is missing either
-`armeabi-v7a` or `arm64-v8a`.
+On every push CI runs the unit tests for both variants, lint, and the native
+suite under sanitizers, then uploads signed `arm64-v8a`, `universal` and `debug`
+APKs. Two gates guard the release: the APK fails the build if a single
+debug-telemetry string sneaks into the dex, and again if the universal APK is
+missing either `armeabi-v7a` or `arm64-v8a`.
 
 </details>
 
 ---
 
 <div align="center">
-
-The desktop `extract-xiso` CLI was created by [*in*](mailto:in@fishtank.com) and is maintained by the [XboxDev organization](https://github.com/XboxDev/XboxDev). This repository adds the portable engine and the Android app.
 
 [License](https://github.com/Nazatric/extract-xiso-android/blob/master/LICENSE.TXT) · [Issues](https://github.com/Nazatric/extract-xiso-android/issues)
 
