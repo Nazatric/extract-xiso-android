@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "android/android_platform.h"
 
+#include "android/jni_env.h"
+
 #include <android/log.h>
 
 #include <algorithm>
@@ -26,9 +28,16 @@ void LogError(const std::string& message) {
 }
 
 // ---------------------------------------------------------------- SAF bridge
+//
+// The bridge is installed once at startup (main thread) but invoked for the
+// rest of the process lifetime from engine worker threads.  JNIEnv* is
+// thread local, so every call resolves the current thread's env through
+// ScopedEnv instead of caching the installer's one -- caching it aborts the
+// runtime the first time a dispatcher worker probes a source.
 class SafBridge {
  public:
-  SafBridge(JNIEnv* env, jobject bridge) : env_(env) {
+  SafBridge(JNIEnv* env, jobject bridge) {
+    if (env == nullptr || env->GetJavaVM(&vm_) != JNI_OK) vm_ = nullptr;
     jclass local = env->GetObjectClass(bridge);
     bridge_ = static_cast<jobject>(env->NewGlobalRef(bridge));
     class_ = static_cast<jclass>(env->NewGlobalRef(local));
@@ -37,97 +46,116 @@ class SafBridge {
   }
 
   ~SafBridge() {
-    if (env_ != nullptr) {
-      if (bridge_ != nullptr) env_->DeleteGlobalRef(bridge_);
-      if (class_ != nullptr) env_->DeleteGlobalRef(class_);
-    }
+    ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return;
+    if (bridge_ != nullptr) env->DeleteGlobalRef(bridge_);
+    if (class_ != nullptr) env->DeleteGlobalRef(class_);
   }
 
-  bool ok() const { return invoke_ != nullptr && bridge_ != nullptr; }
-
-  jobject Call(int op, const std::string* a, const std::string* b, int64_t c) {
-    jstring ja = a != nullptr ? env_->NewStringUTF(a->c_str()) : nullptr;
-    jstring jb = b != nullptr ? env_->NewStringUTF(b->c_str()) : nullptr;
-    jobject result = env_->CallObjectMethod(bridge_, invoke_, static_cast<jint>(op), ja, jb,
-                                            static_cast<jlong>(c));
-    if (ja != nullptr) env_->DeleteLocalRef(ja);
-    if (jb != nullptr) env_->DeleteLocalRef(jb);
-    if (env_->ExceptionCheck()) {
-      env_->ExceptionDescribe();
-      env_->ExceptionClear();
-      return nullptr;
-    }
-    return result;
-  }
+  bool ok() const { return vm_ != nullptr && invoke_ != nullptr && bridge_ != nullptr; }
 
   int CallInt(int op, const std::string* a, const std::string* b = nullptr, int64_t c = 0,
               int fallback = -1) {
-    jobject result = Call(op, a, b, c);
+    ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return fallback;
+    jobject result = Call(env, op, a, b, c);
     if (result == nullptr) return fallback;
-    jclass cls = env_->GetObjectClass(result);
-    jmethodID to_int = env_->GetMethodID(cls, "intValue", "()I");
+    jclass cls = env->GetObjectClass(result);
+    jmethodID to_int = env->GetMethodID(cls, "intValue", "()I");
     int value = fallback;
-    if (to_int != nullptr) value = env_->CallIntMethod(result, to_int);
-    env_->DeleteLocalRef(cls);
-    env_->DeleteLocalRef(result);
+    if (to_int != nullptr) value = env->CallIntMethod(result, to_int);
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(result);
     return value;
   }
 
   int64_t CallLong(int op, const std::string& a, int64_t fallback = 0) {
-    jobject result = Call(op, &a, nullptr, 0);
+    ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return fallback;
+    jobject result = Call(env, op, &a, nullptr, 0);
     if (result == nullptr) return fallback;
-    jclass cls = env_->GetObjectClass(result);
-    jmethodID to_long = env_->GetMethodID(cls, "longValue", "()J");
+    jclass cls = env->GetObjectClass(result);
+    jmethodID to_long = env->GetMethodID(cls, "longValue", "()J");
     int64_t value = fallback;
-    if (to_long != nullptr) value = env_->CallLongMethod(result, to_long);
-    env_->DeleteLocalRef(cls);
-    env_->DeleteLocalRef(result);
+    if (to_long != nullptr) value = env->CallLongMethod(result, to_long);
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(result);
     return value;
   }
 
   std::string CallString(int op, const std::string& a, const std::string& b = std::string(),
                          bool has_b = false) {
-    jobject result = Call(op, &a, has_b ? &b : nullptr, 0);
+    ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return std::string();
+    jobject result = Call(env, op, &a, has_b ? &b : nullptr, 0);
     if (result == nullptr) return std::string();
-    const char* text = env_->GetStringUTFChars(static_cast<jstring>(result), nullptr);
+    const char* text = env->GetStringUTFChars(static_cast<jstring>(result), nullptr);
     std::string value = text != nullptr ? text : "";
-    if (text != nullptr) env_->ReleaseStringUTFChars(static_cast<jstring>(result), text);
-    env_->DeleteLocalRef(result);
+    if (text != nullptr) env->ReleaseStringUTFChars(static_cast<jstring>(result), text);
+    env->DeleteLocalRef(result);
     return value;
   }
 
   bool CallBool(int op, const std::string& a, const std::string& b, bool has_b) {
-    jobject result = Call(op, &a, has_b ? &b : nullptr, 0);
+    ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return false;
+    jobject result = Call(env, op, &a, has_b ? &b : nullptr, 0);
     if (result == nullptr) return false;
-    jclass cls = env_->GetObjectClass(result);
-    jmethodID to_bool = env_->GetMethodID(cls, "booleanValue", "()Z");
+    jclass cls = env->GetObjectClass(result);
+    jmethodID to_bool = env->GetMethodID(cls, "booleanValue", "()Z");
     bool value = false;
-    if (to_bool != nullptr) value = env_->CallBooleanMethod(result, to_bool) == JNI_TRUE;
-    env_->DeleteLocalRef(cls);
-    env_->DeleteLocalRef(result);
+    if (to_bool != nullptr) value = env->CallBooleanMethod(result, to_bool) == JNI_TRUE;
+    env->DeleteLocalRef(cls);
+    env->DeleteLocalRef(result);
     return value;
   }
 
   std::vector<std::string> CallStringArray(int op, const std::string& a) {
     std::vector<std::string> out;
-    jobject result = Call(op, &a, nullptr, 0);
+    ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return out;
+    jobject result = Call(env, op, &a, nullptr, 0);
     if (result == nullptr) return out;
     jobjectArray array = static_cast<jobjectArray>(result);
-    const jsize count = env_->GetArrayLength(array);
+    const jsize count = env->GetArrayLength(array);
     for (jsize i = 0; i < count; ++i) {
-      jstring item = static_cast<jstring>(env_->GetObjectArrayElement(array, i));
+      jstring item = static_cast<jstring>(env->GetObjectArrayElement(array, i));
       if (item == nullptr) continue;
-      const char* text = env_->GetStringUTFChars(item, nullptr);
+      const char* text = env->GetStringUTFChars(item, nullptr);
       if (text != nullptr) out.emplace_back(text);
-      if (text != nullptr) env_->ReleaseStringUTFChars(item, text);
-      env_->DeleteLocalRef(item);
+      if (text != nullptr) env->ReleaseStringUTFChars(item, text);
+      env->DeleteLocalRef(item);
     }
-    env_->DeleteLocalRef(result);
+    env->DeleteLocalRef(result);
     return out;
   }
 
  private:
-  JNIEnv* env_ = nullptr;
+  // One synchronous dispatcher round-trip.  `env` belongs to the calling
+  // thread; the local refs it creates are consumed before the public
+  // wrapper's ScopedEnv goes out of scope.
+  jobject Call(JNIEnv* env, int op, const std::string* a, const std::string* b, int64_t c) {
+    jstring ja = a != nullptr ? env->NewStringUTF(a->c_str()) : nullptr;
+    jstring jb = b != nullptr ? env->NewStringUTF(b->c_str()) : nullptr;
+    jobject result = env->CallObjectMethod(bridge_, invoke_, static_cast<jint>(op), ja, jb,
+                                            static_cast<jlong>(c));
+    if (ja != nullptr) env->DeleteLocalRef(ja);
+    if (jb != nullptr) env->DeleteLocalRef(jb);
+    if (env->ExceptionCheck()) {
+      env->ExceptionDescribe();
+      env->ExceptionClear();
+      return nullptr;
+    }
+    return result;
+  }
+
+  JavaVM* vm_ = nullptr;
   jobject bridge_ = nullptr;
   jclass class_ = nullptr;
   jmethodID invoke_ = nullptr;

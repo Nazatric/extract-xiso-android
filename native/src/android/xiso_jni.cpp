@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "android/android_platform.h"
+#include "android/jni_env.h"
 #include "api/xiso_api.h"
 #include "core/job.h"
 #include "core/platform.h"
@@ -41,9 +42,14 @@ jstring ToJString(JNIEnv* env, const std::string& value) {
 }
 
 // Bridges engine progress into Kotlin.
+//
+// The sink outlives the JNI entry point that created it and its callbacks
+// may fire from native worker pools (ParallelFor), so it resolves the
+// current thread's JNIEnv on every touch instead of caching the creator's.
 class JniSink : public xiso::ProgressSink {
  public:
-  JniSink(JNIEnv* env, jobject callback) : env_(env) {
+  JniSink(JNIEnv* env, jobject callback) {
+    if (env != nullptr && env->GetJavaVM(&vm_) != JNI_OK) vm_ = nullptr;
     if (callback == nullptr) return;
     callback_ = env->NewGlobalRef(callback);
     jclass cls = env->GetObjectClass(callback);
@@ -52,34 +58,42 @@ class JniSink : public xiso::ProgressSink {
   }
 
   ~JniSink() override {
-    if (callback_ != nullptr) env_->DeleteGlobalRef(callback_);
+    xiso::android::ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env != nullptr && callback_ != nullptr) env->DeleteGlobalRef(callback_);
   }
 
   void OnProgress(uint64_t processed, uint64_t total, const char* phase) override {
     if (callback_ == nullptr || on_progress_ == nullptr) return;
-    jstring text = phase != nullptr ? env_->NewStringUTF(phase) : nullptr;
-    env_->CallVoidMethod(callback_, on_progress_, static_cast<jlong>(processed),
-                         static_cast<jlong>(total), text);
-    if (text != nullptr) env_->DeleteLocalRef(text);
-    if (env_->ExceptionCheck()) env_->ExceptionClear();
+    xiso::android::ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return;
+    jstring text = phase != nullptr ? env->NewStringUTF(phase) : nullptr;
+    env->CallVoidMethod(callback_, on_progress_, static_cast<jlong>(processed),
+                        static_cast<jlong>(total), text);
+    if (text != nullptr) env->DeleteLocalRef(text);
+    if (env->ExceptionCheck()) env->ExceptionClear();
   }
 
   bool IsCancelled() override {
     if (cancel_flag_ != nullptr) return cancel_flag_->load(std::memory_order_relaxed);
     if (callback_ == nullptr) return false;
-    jclass cls = env_->GetObjectClass(callback_);
-    jmethodID is_cancelled = env_->GetMethodID(cls, "isCancelled", "()Z");
-    env_->DeleteLocalRef(cls);
+    xiso::android::ScopedEnv scope(vm_);
+    JNIEnv* env = scope.get();
+    if (env == nullptr) return false;
+    jclass cls = env->GetObjectClass(callback_);
+    jmethodID is_cancelled = env->GetMethodID(cls, "isCancelled", "()Z");
+    env->DeleteLocalRef(cls);
     if (is_cancelled == nullptr) return false;
-    const bool cancelled = env_->CallBooleanMethod(callback_, is_cancelled) == JNI_TRUE;
-    if (env_->ExceptionCheck()) env_->ExceptionClear();
+    const bool cancelled = env->CallBooleanMethod(callback_, is_cancelled) == JNI_TRUE;
+    if (env->ExceptionCheck()) env->ExceptionClear();
     return cancelled;
   }
 
   void Watch(std::atomic<bool>* flag) { cancel_flag_ = flag; }
 
  private:
-  JNIEnv* env_;
+  JavaVM* vm_ = nullptr;
   jobject callback_ = nullptr;
   jmethodID on_progress_ = nullptr;
   std::atomic<bool>* cancel_flag_ = nullptr;
