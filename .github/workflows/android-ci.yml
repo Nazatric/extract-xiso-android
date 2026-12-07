@@ -91,7 +91,7 @@ jobs:
 
       - name: Unit tests
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest testReleaseUnitTest
 
       - name: Lint
         working-directory: android
@@ -184,7 +184,8 @@ jobs:
             )
           fi
           ./gradlew --no-daemon -PciSigning=debug "${SIGN_ARGS[@]}" \
-            :app:assembleArm64Release :app:assembleUniversalRelease
+            :app:assembleArm64Release :app:assembleUniversalRelease \
+            :app:assembleUniversalDebug
 
       - name: Collect APKs
         run: |
@@ -200,9 +201,32 @@ jobs:
           UNIVERSAL=$(find android/app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)
           test -n "$ARM64" || { echo "arm64 APK missing"; exit 1; }
           test -n "$UNIVERSAL" || { echo "universal APK missing"; exit 1; }
-          cp "$ARM64" artifacts/extract-xiso-android-arm64-v8a.apk
-          cp "$UNIVERSAL" artifacts/extract-xiso-android-universal.apk
+          DEBUG=$(find android/app/build/outputs/apk/universal/debug -name '*.apk' | head -n 1)
+          test -n "$DEBUG" || { echo "debug APK missing"; exit 1; }
+          cp "$ARM64" artifacts/extract-xiso-android-arm64-v8a-release.apk
+          cp "$UNIVERSAL" artifacts/extract-xiso-android-universal-release.apk
+          cp "$DEBUG" artifacts/extract-xiso-android-universal-debug.apk
           ls -l artifacts
+
+      # The release APK must carry zero telemetry: no debug logs button, no
+      # exporter strings, no rolling-file paths.  The debug source set is the
+      # only place any of them exist, and every hook is behind a folded
+      # BuildConfig.DEBUG guard, so R8 never lets them into the shipped dex.
+      - name: Verify release APK has zero debug telemetry
+        run: |
+          for apk in artifacts/extract-xiso-android-arm64-v8a-release.apk \
+                     artifacts/extract-xiso-android-universal-release.apk; do
+            echo "checking $apk"
+            for dex in $(unzip -Z1 "$apk" 'classes*.dex'); do
+              for marker in ExportDebugLogs "Export Debug Logs" logs.xiso debug_logs; do
+                if unzip -p "$apk" "$dex" | grep -aq "$marker"; then
+                  echo "::error title=Release isolation::$apk ($dex) contains '$marker'"
+                  exit 1
+                fi
+              done
+            done
+            echo "$apk is clean"
+          done
 
       # Proof that minification earns its keep: the same flavour, same signing,
       # with R8 and resource shrinking switched off by -PnoMinify. This runs after
@@ -212,7 +236,7 @@ jobs:
         run: |
           ./gradlew --no-daemon -PnoMinify -PciSigning=debug :app:assembleUniversalRelease
           cp "$(find app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)" \
-            ../artifacts/extract-xiso-android-universal-unminified.apk
+            ../artifacts/extract-xiso-android-universal-release-unminified.apk
 
       - name: APK size summary and shrink gate
         run: |
@@ -221,8 +245,8 @@ jobs:
           art = pathlib.Path("artifacts")
           sizes = {p.name: p.stat().st_size for p in sorted(art.glob("*.apk"))}
           rows = {name: f"{size / 1024 / 1024:.2f} MiB ({size:,} bytes)" for name, size in sizes.items()}
-          shrunk = sizes["extract-xiso-android-universal.apk"]
-          plain = sizes["extract-xiso-android-universal-unminified.apk"]
+          shrunk = sizes["extract-xiso-android-universal-release.apk"]
+          plain = sizes["extract-xiso-android-universal-release-unminified.apk"]
           saved = 100.0 * (plain - shrunk) / plain
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               summary.write("### APK sizes\n\n| Artifact | Size |\n| --- | --- |\n")
@@ -249,24 +273,32 @@ jobs:
         run: |
           APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
           test -x "$APKSIGNER" || { echo "apksigner missing"; exit 1; }
-          for apk in artifacts/extract-xiso-android-arm64-v8a.apk \
-                     artifacts/extract-xiso-android-universal.apk; do
+          for apk in artifacts/extract-xiso-android-arm64-v8a-release.apk \
+                     artifacts/extract-xiso-android-universal-release.apk \
+                     artifacts/extract-xiso-android-universal-debug.apk; do
             "$APKSIGNER" verify --verbose --print-certs "$apk" | grep -E "Verified using|Signer #1 certificate DN" || {
               echo "$apk is not correctly signed"; exit 1; }
           done
 
-      - name: Upload arm64-v8a APK
+      - name: Upload arm64-v8a release APK
         uses: actions/upload-artifact@v4
         with:
-          name: extract-xiso-android-arm64-v8a.apk
-          path: artifacts/extract-xiso-android-arm64-v8a.apk
+          name: extract-xiso-android-arm64-v8a-release.apk
+          path: artifacts/extract-xiso-android-arm64-v8a-release.apk
           if-no-files-found: error
 
-      - name: Upload universal APK
+      - name: Upload universal release APK
         uses: actions/upload-artifact@v4
         with:
-          name: extract-xiso-android-universal.apk
-          path: artifacts/extract-xiso-android-universal.apk
+          name: extract-xiso-android-universal-release.apk
+          path: artifacts/extract-xiso-android-universal-release.apk
+          if-no-files-found: error
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: extract-xiso-android-universal-debug.apk
+          path: artifacts/extract-xiso-android-universal-debug.apk
           if-no-files-found: error
 
       - name: Upload test reports
