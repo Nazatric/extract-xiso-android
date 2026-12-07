@@ -3,6 +3,8 @@ name: Android CI
 on:
   push:
     branches: ["**"]
+    # vX.Y.Z tags additionally publish the GitHub release (see the release job).
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -289,6 +291,31 @@ jobs:
               echo "$apk is not correctly signed"; exit 1; }
           done
 
+      # The universal APK must really ship both pointer widths: arm64-v8a for
+      # modern devices and armeabi-v7a for 32-bit ones (plus the shared STL
+      # each ABI needs to load the engine).
+      - name: Verify universal APK ABI coverage
+        run: |
+          APK=artifacts/extract-xiso-android-universal-release.apk
+          ABIS=$(unzip -Z1 "$APK" 'lib/*' | cut -d/ -f2 | sort -u)
+          echo "ABIs in universal APK:"
+          echo "$ABIS"
+          for need in arm64-v8a armeabi-v7a; do
+            if ! printf '%s\n' "$ABIS" | grep -qx "$need"; then
+              echo "::error title=ABI coverage::universal APK is missing $need"
+              exit 1
+            fi
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libxiso_engine.so libc++_shared.so; do
+              if ! unzip -Z1 "$APK" | grep -q "lib/$abi/$lib"; then
+                echo "::error title=ABI coverage::lib/$abi/$lib missing from universal APK"
+                exit 1
+              fi
+            done
+          done
+          echo "universal APK carries arm64-v8a + armeabi-v7a (engine + STL each)"
+
       - name: Upload arm64-v8a release APK
         uses: actions/upload-artifact@v4
         with:
@@ -320,3 +347,49 @@ jobs:
             android/app/build/reports/lint-results-*.html
           if-no-files-found: ignore
           retention-days: 7
+
+  # On a vX.Y.Z tag, publish the signed universal APK as the GitHub release
+  # asset the user installs: Extract-Xiso.Apk (arm64-v8a + armeabi-v7a).
+  # Everything runs on the runner because the artifact must be re-uploaded
+  # from bytes only Actions has.
+  release:
+    name: Publish GitHub release
+    runs-on: ubuntu-24.04
+    needs: android
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      # Same run's artifacts: the android job already proved the signature and
+      # the arm64-v8a + armeabi-v7a coverage before uploading.
+      - name: Download universal release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: extract-xiso-android-universal-release.apk
+          path: release-apk
+
+      - name: Package Extract-Xiso.Apk
+        run: |
+          APK=$(find release-apk -name '*.apk' -type f | head -n 1)
+          test -n "$APK" || { echo "::error title=Release::universal release APK artifact not found"; exit 1; }
+          cp "$APK" Extract-Xiso.Apk
+          ls -l Extract-Xiso.Apk
+          # Belt and braces: re-check the two ABIs on the exact bytes shipped.
+          ABIS=$(unzip -Z1 Extract-Xiso.Apk 'lib/*' | cut -d/ -f2 | sort -u)
+          echo "$ABIS"
+          printf '%s\n' "$ABIS" | grep -qx arm64-v8a
+          printf '%s\n' "$ABIS" | grep -qx armeabi-v7a
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" Extract-Xiso.Apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" Extract-Xiso.Apk \
+              --title "Extract-Xiso ${GITHUB_REF_NAME#v}" \
+              --notes "Signed universal APK (arm64-v8a + armeabi-v7a). Install Extract-Xiso.Apk on any arm32 or arm64 Android 13+ device." \
+              --verify-tag
+          fi
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'
