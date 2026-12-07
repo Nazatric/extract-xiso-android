@@ -97,11 +97,11 @@ class InsetsAndThemeTest {
         }
         val bar = rule.onNodeWithTag("bar").getBoundsInRoot()
         val title = rule.onNodeWithText("extract-xiso").getBoundsInRoot()
-        val inset = with(rule.density) { 24.dp.toPx() }
+        val inset = 24.dp
         assertTrue(
             "title must render below the status bar inset (title.top=${title.top}, " +
                 "bar.top=${bar.top}, inset=$inset)",
-            title.top >= bar.top + inset - 1f,
+            title.top >= bar.top + inset - 1.dp,
         )
     }
 }
