@@ -8,15 +8,15 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Compress
-import androidx.compose.material.icons.outlined.DeployedCode
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Compress
-import androidx.compose.material.icons.rounded.DeployedCode
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,7 +44,7 @@ fun formatIcon(kind: OutputKind, selected: Boolean): ImageVector = when (kind) {
     OutputKind.God -> if (selected) Icons.Rounded.SportsEsports else Icons.Outlined.SportsEsports
     OutputKind.Cci -> if (selected) Icons.Rounded.Compress else Icons.Outlined.Compress
     OutputKind.Cso -> if (selected) Icons.Rounded.Archive else Icons.Outlined.Archive
-    OutputKind.Zar -> if (selected) Icons.Rounded.DeployedCode else Icons.Outlined.DeployedCode
+    OutputKind.Zar -> if (selected) Icons.Rounded.Storage else Icons.Outlined.Storage
 }
 
 /**

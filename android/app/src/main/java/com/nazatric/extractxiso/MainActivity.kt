@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
@@ -100,9 +101,8 @@ class MainActivity : ComponentActivity() {
      * one until the user backs out.  Without a destination or format yet the
      * first folder just becomes the current source, same as the single picker.
      */
-    private val pickManyFolders = registerForActivityResult(
-        ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
+    private val pickManyFolders: ActivityResultLauncher<android.net.Uri?> =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@registerForActivityResult
         persist(uri)
         val selection = SourceSelection.Folder(uri.toString(), displayNameOf(uri.toString()))

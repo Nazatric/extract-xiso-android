@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nazatric.extractxiso.core.AppSettings
 import com.nazatric.extractxiso.core.MainUiState
@@ -105,8 +106,8 @@ fun ExtractXisoApp(
     // back brings the main screen back from the left, both with a short fade.
     val enterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val exitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    val enterSlide = MaterialTheme.motionScheme.defaultSpatialSpec<Int>()
-    val exitSlide = MaterialTheme.motionScheme.fastSpatialSpec<Int>()
+    val enterSlide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+    val exitSlide = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
     AnimatedContent(
         targetState = route,
         transitionSpec = {

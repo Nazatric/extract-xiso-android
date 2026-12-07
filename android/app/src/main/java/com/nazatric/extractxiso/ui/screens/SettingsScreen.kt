@@ -58,11 +58,9 @@ import com.nazatric.extractxiso.core.OverwritePolicy
 import com.nazatric.extractxiso.core.SettingsViewModel
 import com.nazatric.extractxiso.core.ThemeMode
 import com.nazatric.extractxiso.ui.AppTopBar
-import com.nazatric.extractxiso.ui.ChoiceGrid
 import com.nazatric.extractxiso.ui.FormatIcon
 import com.nazatric.extractxiso.ui.ScreenScaffold
 import com.nazatric.extractxiso.ui.SectionHeader
-import com.nazatric.extractxiso.ui.ShortChoiceGroup
 
 private const val GITHUB_URL = "https://github.com/Nazatric/extract-xiso-android"
 

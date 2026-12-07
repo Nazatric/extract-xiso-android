@@ -75,6 +75,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -630,7 +631,7 @@ fun FormatGrid(
                             FormatIcon(kind = kind, selected = selected == kind)
                             Text(
                                 text = kind.label,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 softWrap = false,
                                 textAlign = TextAlign.Center,
