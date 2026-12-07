@@ -91,7 +91,16 @@ jobs:
 
       - name: Unit tests
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest testReleaseUnitTest
+        # ABI flavours rename the variant tasks (testArm64ReleaseUnitTest, ...),
+        # so discover the exact names instead of hard-coding one spelling.
+        run: |
+          mapfile -t TEST_TASKS < <(./gradlew --no-daemon :app:tasks --all \
+            | grep -oE 'test[A-Za-z0-9]+UnitTest' | sort -u)
+          echo "unit test tasks: ${TEST_TASKS[*]:-none}"
+          test "${#TEST_TASKS[@]}" -gt 0 || { echo "no unit test tasks found"; exit 1; }
+          ARGS=()
+          for t in "${TEST_TASKS[@]}"; do ARGS+=(":app:$t"); done
+          ./gradlew --no-daemon --stacktrace "${ARGS[@]}"
 
       - name: Lint
         working-directory: android
