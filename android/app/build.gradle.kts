@@ -126,6 +126,20 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isMinifyEnabled = false
+            // Side-by-side install with the release app.
+            resValue("string", "app_name", "extract-xiso Debug")
+            // Debug-only provenance for the telemetry device report; release
+            // never carries these fields.
+            buildConfigField(
+                "String",
+                "GIT_SHA",
+                "\"${providers.environmentVariable("GITHUB_SHA").getOrElse("dev")}\"",
+            )
+            buildConfigField(
+                "String",
+                "BUILD_TIME",
+                "\"${System.currentTimeMillis()}\"",
+            )
         }
     }
 

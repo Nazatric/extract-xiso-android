@@ -57,7 +57,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nazatric.extractxiso.core.AppSettings
+import com.nazatric.extractxiso.BuildConfig
 import com.nazatric.extractxiso.core.MainUiState
+import com.nazatric.extractxiso.telemetry.Telemetry
+import com.nazatric.extractxiso.telemetry.telemetryTaps
 import com.nazatric.extractxiso.core.MainViewModel
 import com.nazatric.extractxiso.core.QueueItem
 import com.nazatric.extractxiso.core.SettingsViewModel
@@ -90,6 +93,7 @@ fun ExtractXisoApp(
 
     LaunchedEffect(ui.message) {
         val message = ui.message ?: return@LaunchedEffect
+        if (BuildConfig.DEBUG) Telemetry.state("snackbar: $message")
         snackbar.showSnackbar(message)
         viewModel.dismissMessage()
     }
@@ -97,6 +101,7 @@ fun ExtractXisoApp(
     // Settings is pushed over the main screen; the switch is animated with the
     // theme's motion scheme so the transition matches the rest of the app.
     BackHandler(enabled = route != Route.Main) {
+        if (BuildConfig.DEBUG) Telemetry.nav("Main (system back)")
         onRouteChange(Route.Main)
     }
 
@@ -120,13 +125,18 @@ fun ExtractXisoApp(
         },
         label = "route",
     ) { target ->
+        // Root tap observer: every touch-down with coordinates, per screen.
+        Box(Modifier.telemetryTaps(if (target == Route.Main) "main" else "settings")) {
         when (target) {
         Route.Main -> MainScreen(
             ui = ui,
             queue = queue,
             running = running,
             viewModel = viewModel,
-            onOpenSettings = { onRouteChange(Route.Settings) },
+            onOpenSettings = {
+                if (BuildConfig.DEBUG) Telemetry.nav("Settings")
+                onRouteChange(Route.Settings)
+            },
             onPickImage = onPickImage,
             onPickManyImages = onPickManyImages,
             onPickFolderSource = onPickFolderSource,
@@ -140,11 +150,15 @@ fun ExtractXisoApp(
         Route.Settings -> SettingsScreen(
             settings = settings,
             viewModel = settingsViewModel,
-            onBack = { onRouteChange(Route.Main) },
+            onBack = {
+                if (BuildConfig.DEBUG) Telemetry.nav("Main")
+                onRouteChange(Route.Main)
+            },
             onPickOutputFolder = onPickDefaultOutputFolder,
             onClearOutputFolder = onClearDefaultOutputFolder,
             snackbarHostState = snackbar,
         )
+        }
         }
     }
 
@@ -210,6 +224,7 @@ fun PrimaryPill(
     Button(
         onClick = {
             if (enabled) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (BuildConfig.DEBUG) Telemetry.tap("primary", text)
             onClick()
         },
         modifier = modifier

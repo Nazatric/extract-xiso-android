@@ -90,7 +90,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.dp
 import com.nazatric.extractxiso.core.Compatibility
 import com.nazatric.extractxiso.core.CompressionLevel
+import com.nazatric.extractxiso.BuildConfig
 import com.nazatric.extractxiso.core.MainUiState
+import com.nazatric.extractxiso.telemetry.Telemetry
 import com.nazatric.extractxiso.core.MainViewModel
 import com.nazatric.extractxiso.core.OutputKind
 import com.nazatric.extractxiso.core.OverwritePolicy
@@ -341,7 +343,10 @@ private fun SourceCard(
             // instead of two chips stranded against dead space.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
-                    onClick = onPickImage,
+                    onClick = {
+                        if (BuildConfig.DEBUG) Telemetry.tap("main", "choose-iso")
+                        onPickImage()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
@@ -357,7 +362,10 @@ private fun SourceCard(
                     Text("Choose ISO / XISO", maxLines = 1, softWrap = false)
                 }
                 FilledTonalButton(
-                    onClick = onPickFolderSource,
+                    onClick = {
+                        if (BuildConfig.DEBUG) Telemetry.tap("main", "choose-xex-folder")
+                        onPickFolderSource()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
@@ -370,7 +378,10 @@ private fun SourceCard(
                 }
                 when (ui.source) {
                     is SourceSelection.Document -> OutlinedButton(
-                        onClick = onPickManyImages,
+                        onClick = {
+                            if (BuildConfig.DEBUG) Telemetry.tap("main", "add-several-images")
+                            onPickManyImages()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
@@ -382,7 +393,10 @@ private fun SourceCard(
                         Text("Add several", maxLines = 1, softWrap = false)
                     }
                     is SourceSelection.Folder -> OutlinedButton(
-                        onClick = onPickManyFolders,
+                        onClick = {
+                            if (BuildConfig.DEBUG) Telemetry.tap("main", "add-several-folders")
+                            onPickManyFolders()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp),
@@ -513,7 +527,10 @@ fun DestinationRow(
             )
         }
         OutlinedButton(
-            onClick = onPick,
+            onClick = {
+                if (BuildConfig.DEBUG) Telemetry.tap("main", "choose-destination")
+                onPick()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
@@ -559,7 +576,10 @@ private fun FormatSelector(
         FormatGrid(
             targets = available,
             selected = ui.target,
-            onSelect = onTargetPicked,
+            onSelect = {
+                if (BuildConfig.DEBUG) Telemetry.tap("main", "target-format")
+                onTargetPicked()
+            },
         )
         val selected = ui.target
         val source = ui.probe?.source ?: SourceKind.Unknown
@@ -612,6 +632,7 @@ fun FormatGrid(
                         checked = selected == kind,
                         onCheckedChange = {
                             if (it) {
+                                if (BuildConfig.DEBUG) Telemetry.tap("main", "format:${kind.name}")
                                 onSelect(kind)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
@@ -675,6 +696,7 @@ fun ChoiceGrid(
                         checked = selected == index,
                         onCheckedChange = {
                             if (it) {
+                                if (BuildConfig.DEBUG) Telemetry.tap("choice-grid", options[index])
                                 onSelected(index)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
@@ -727,6 +749,7 @@ fun ShortChoiceGroup(
                 label = label,
                 onCheckedChange = { checked ->
                     if (checked) {
+                        if (BuildConfig.DEBUG) Telemetry.tap("choice-group", label)
                         onSelected(index)
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -756,7 +779,10 @@ private fun AdvancedOptions(
     )
     Column {
         TextButton(
-            onClick = onToggle,
+            onClick = {
+                if (BuildConfig.DEBUG) Telemetry.tap("main", "advanced-toggle")
+                onToggle()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp),
@@ -914,6 +940,7 @@ private fun SwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = {
+                if (BuildConfig.DEBUG) Telemetry.tap("main", "switch:$title")
                 onCheckedChange(it)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             },
@@ -966,7 +993,10 @@ private fun QueueHeader(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TextButton(
-                onClick = onToggle,
+                onClick = {
+                    if (BuildConfig.DEBUG) Telemetry.tap("main", "queue-toggle")
+                    onToggle()
+                },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -1002,7 +1032,10 @@ private fun QueueHeader(
                 )
             }
             if (queue.isNotEmpty()) {
-                IconButton(onClick = onClearFinished) {
+                IconButton(onClick = {
+                    if (BuildConfig.DEBUG) Telemetry.tap("main", "clear-finished")
+                    onClearFinished()
+                }) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = "Clear finished jobs",
@@ -1010,7 +1043,10 @@ private fun QueueHeader(
                 }
             }
             if (failed) {
-                IconButton(onClick = onRetryAll) {
+                IconButton(onClick = {
+                    if (BuildConfig.DEBUG) Telemetry.tap("main", "retry-all")
+                    onRetryAll()
+                }) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Retry failed jobs",
@@ -1093,19 +1129,31 @@ private fun QueueRow(
                 }
                 StatusBadge(item.status)
                 if (item.canRetry) {
-                    IconButton(onClick = onRetry, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = {
+                        if (BuildConfig.DEBUG) Telemetry.tap("main", "queue-retry")
+                        onRetry()
+                    }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.Refresh, contentDescription = "Retry job")
                     }
                 }
                 if (!item.isTerminal) {
-                    IconButton(onClick = onMoveUp, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = {
+                        if (BuildConfig.DEBUG) Telemetry.tap("main", "queue-move-up")
+                        onMoveUp()
+                    }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Move up")
                     }
-                    IconButton(onClick = onMoveDown, modifier = Modifier.size(40.dp)) {
+                    IconButton(onClick = {
+                        if (BuildConfig.DEBUG) Telemetry.tap("main", "queue-move-down")
+                        onMoveDown()
+                    }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Move down")
                     }
                 }
-                IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = {
+                    if (BuildConfig.DEBUG) Telemetry.tap("main", "queue-remove")
+                    onRemove()
+                }, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = if (item.isTerminal) Icons.Rounded.DeleteOutline else Icons.Rounded.Close,
                         contentDescription = "Remove job",

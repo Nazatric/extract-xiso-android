@@ -2,8 +2,11 @@ package com.nazatric.extractxiso.core
 
 import android.app.Application
 import android.content.Intent
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
+import com.nazatric.extractxiso.BuildConfig
+import com.nazatric.extractxiso.telemetry.Telemetry
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +113,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * file count/size runs in the background while the UI stays responsive.
      */
     private suspend fun inspectFolder(selection: SourceSelection.Folder) {
+        val probeStart = SystemClock.elapsedRealtime()
         val app = getApplication<Application>()
         val root = withContext(Dispatchers.IO) {
             val children = SourceInspector.rootChildren(app, selection.uri)
@@ -128,7 +132,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             "shallow probe: launcher='${root.launcher.name}' headerValid=$valid " +
                                 "size=${root.launcher.size}B tree=${selection.uri}",
                         )
+                        if (BuildConfig.DEBUG) {
+                            Telemetry.saf(
+                                "probe",
+                                "shallow root=$root launcher='${root.launcher.name}' headerValid=$valid " +
+                                    "size=${root.launcher.size}B " +
+                                    "headerHex=${head?.joinToString("") { b -> "%02x".format(b) }} " +
+                                    "durationMs=${SystemClock.elapsedRealtime() - probeStart}",
+                            )
+                        }
                     }
+                } else if (BuildConfig.DEBUG) {
+                    Telemetry.saf(
+                        "probe",
+                        "shallow root=$root durationMs=${SystemClock.elapsedRealtime() - probeStart}",
+                    )
                 }
                 val target = selectTarget(kind)
                 _ui.value = _ui.value.copy(
@@ -162,6 +180,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             message = detail,
                         )
                         Log.i(TAG, "full stats: $detail")
+                        if (BuildConfig.DEBUG) {
+                            Telemetry.saf(
+                                "probe",
+                                "fullStats files=${stats.fileCount} bytes=${stats.totalBytes} " +
+                                    "unreadableDirs=${stats.unreadableDirs}",
+                            )
+                        }
                     } else {
                         _ui.value = _ui.value.copy(
                             probing = false,
@@ -189,8 +214,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Document sources (and the full-walk fallback): engine probe on IO. */
     private suspend fun inspectDocument(selection: SourceSelection) {
+        val probeStart = SystemClock.elapsedRealtime()
         val probe = withContext(Dispatchers.IO) { JobController.probe(selection.uri) }
         val sourceKind = probe?.source ?: SourceKind.Unknown
+        if (BuildConfig.DEBUG) {
+            Telemetry.saf(
+                "probe",
+                "document kind=$sourceKind bytes=${probe?.totalBytes ?:0} " +
+                    "durationMs=${SystemClock.elapsedRealtime() - probeStart}",
+            )
+        }
         _ui.value = _ui.value.copy(
             source = selection,
             probe = probe,
@@ -217,6 +250,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onDestinationPicked(selection: DestinationSelection) {
+        if (BuildConfig.DEBUG) Telemetry.state("destination = ${selection.uri}")
         viewModelScope.launch {
             _ui.value = _ui.value.copy(destination = selection)
             settingsRepository.setDefaultDestination(selection.uri, selection.displayName)
@@ -229,9 +263,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // touch the source document on every tap.
         val source = state.probe?.source ?: SourceKind.Unknown
         if (!Compatibility.supports(source, target)) {
+            if (BuildConfig.DEBUG) Telemetry.state("target ${target.name} rejected for ${source.name}")
             _ui.value = state.copy(message = "${target.label} is not available for ${source.label}")
             return
         }
+        if (BuildConfig.DEBUG) Telemetry.state("target = ${target.name}")
         _ui.value = state.copy(target = target)
         refreshEstimate()
     }
@@ -280,19 +316,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setXbox360(enabled: Boolean) {
+        if (BuildConfig.DEBUG) Telemetry.state("xbox360 = $enabled")
         _ui.value = _ui.value.copy(xbox360 = enabled)
     }
 
     fun setSplit(enabled: Boolean) {
+        if (BuildConfig.DEBUG) Telemetry.state("split = $enabled")
         _ui.value = _ui.value.copy(split = enabled)
         refreshEstimate()
     }
 
     fun toggleAdvanced() {
+        if (BuildConfig.DEBUG) Telemetry.state("advancedExpanded = ${!_ui.value.advancedExpanded}")
         _ui.value = _ui.value.copy(advancedExpanded = !_ui.value.advancedExpanded)
     }
 
     fun toggleQueue() {
+        if (BuildConfig.DEBUG) Telemetry.state("queueExpanded = ${!_ui.value.queueExpanded}")
         _ui.value = _ui.value.copy(queueExpanded = !_ui.value.queueExpanded)
     }
 

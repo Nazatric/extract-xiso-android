@@ -50,7 +50,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import com.nazatric.extractxiso.BuildConfig
 import com.nazatric.extractxiso.core.AppSettings
+import com.nazatric.extractxiso.telemetry.Telemetry
 import com.nazatric.extractxiso.core.CompressionLevel
 import com.nazatric.extractxiso.core.NativeEngine
 import com.nazatric.extractxiso.core.OutputKind
@@ -58,6 +60,7 @@ import com.nazatric.extractxiso.core.OverwritePolicy
 import com.nazatric.extractxiso.core.SettingsViewModel
 import com.nazatric.extractxiso.core.ThemeMode
 import com.nazatric.extractxiso.ui.AppTopBar
+import com.nazatric.extractxiso.ui.DebugLogsSection
 import com.nazatric.extractxiso.ui.FormatIcon
 import com.nazatric.extractxiso.ui.ScreenScaffold
 import com.nazatric.extractxiso.ui.SectionHeader
@@ -186,7 +189,10 @@ fun SettingsScreen(
                     val context = LocalContext.current
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
-                            onClick = { licensesOpen = true },
+                            onClick = {
+                                if (BuildConfig.DEBUG) Telemetry.tap("settings", "licenses-open")
+                                licensesOpen = true
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text("Licenses", maxLines = 1, softWrap = false)
@@ -209,11 +215,22 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            item(key = "debug-logs") {
+                // Very bottom of Settings, below the About card.  Debug
+                // builds render the exporter row; the release source set
+                // ships an empty composable, so the row (and its strings)
+                // never exist in the release APK.
+                DebugLogsSection(settings = settings)
+            }
         }
     }
 
     if (licensesOpen) {
-        LicensesSheet(onDismiss = { licensesOpen = false })
+        LicensesSheet(onDismiss = {
+            if (BuildConfig.DEBUG) Telemetry.tap("settings", "licenses-dismiss")
+            licensesOpen = false
+        })
     }
 }
 
@@ -301,7 +318,7 @@ private fun LicensesSheet(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SettingsSection(title: String, content: @Composable () -> Unit) {
+internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -356,6 +373,7 @@ fun DefaultFormatGrid(
                         checked = selected == kind,
                         onCheckedChange = {
                             if (it) {
+                                if (BuildConfig.DEBUG) Telemetry.tap("settings", "default-format:${kind.name}")
                                 onSelect(kind)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
@@ -444,7 +462,10 @@ private fun OutputFolderRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clickable { onPick() }
+                .clickable {
+                    if (BuildConfig.DEBUG) Telemetry.tap("settings", "output-folder-pick")
+                    onPick()
+                }
                 .testTag("output-folder-row"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -468,7 +489,10 @@ private fun OutputFolderRow(
             }
             if (isSet) {
                 TextButton(
-                    onClick = onClear,
+                    onClick = {
+                        if (BuildConfig.DEBUG) Telemetry.tap("settings", "output-folder-clear")
+                        onClear()
+                    },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text("Clear", maxLines = 1, softWrap = false)
@@ -499,7 +523,10 @@ private fun SwitchRow(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .clickable(enabled = enabled) { onCheckedChange(!checked) },
+                .clickable(enabled = enabled) {
+                    if (BuildConfig.DEBUG) Telemetry.tap("settings", "switch:$title")
+                    onCheckedChange(!checked)
+                },
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(
@@ -514,6 +541,7 @@ private fun SwitchRow(
             checked = checked,
             enabled = enabled,
             onCheckedChange = {
+                if (BuildConfig.DEBUG) Telemetry.tap("settings", "switch:$title")
                 onCheckedChange(it)
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             },
