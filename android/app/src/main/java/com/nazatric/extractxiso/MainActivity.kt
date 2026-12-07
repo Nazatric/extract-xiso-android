@@ -19,6 +19,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.nazatric.extractxiso.core.DestinationSelection
 import com.nazatric.extractxiso.core.MainViewModel
 import com.nazatric.extractxiso.core.SettingsViewModel
+import com.nazatric.extractxiso.core.SafPermissions
 import com.nazatric.extractxiso.core.SourceSelection
 import com.nazatric.extractxiso.ui.ExtractXisoApp
 import com.nazatric.extractxiso.ui.Route
@@ -34,12 +35,7 @@ class MainActivity : ComponentActivity() {
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        }
+        SafPermissions.persistSource(contentResolver, uri)
         viewModel.onSourcePicked(SourceSelection.Document(uri.toString(), displayNameOf(uri.toString())))
     }
 
@@ -47,7 +43,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        persist(uri)
+        // Source trees are read-only: never force a write grant onto them.
+        SafPermissions.persistSource(contentResolver, uri)
         viewModel.onSourcePicked(SourceSelection.Folder(uri.toString(), displayNameOf(uri.toString())))
     }
 
@@ -55,7 +52,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        persist(uri)
+        SafPermissions.persistDestination(contentResolver, uri)
         viewModel.onDestinationPicked(DestinationSelection(uri.toString(), displayNameOf(uri.toString())))
     }
 
@@ -71,11 +68,7 @@ class MainActivity : ComponentActivity() {
             )
             return@registerForActivityResult
         }
-        uris.forEach { uri ->
-            runCatching {
-                contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
+        uris.forEach { uri -> SafPermissions.persistSource(contentResolver, uri) }
         viewModel.enqueueAll(
             uris.map { SourceSelection.Document(it.toString(), displayNameOf(it.toString())) },
             destination,
@@ -91,7 +84,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        persist(uri)
+        SafPermissions.persistDestination(contentResolver, uri)
         settingsViewModel.setDefaultDestination(uri.toString(), displayNameOf(uri.toString()))
     }
 
@@ -104,7 +97,7 @@ class MainActivity : ComponentActivity() {
     private val pickManyFolders: ActivityResultLauncher<android.net.Uri?> =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@registerForActivityResult
-        persist(uri)
+        SafPermissions.persistSource(contentResolver, uri)
         val selection = SourceSelection.Folder(uri.toString(), displayNameOf(uri.toString()))
         val state = viewModel.ui.value
         val destination = state.destination
@@ -115,16 +108,6 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.enqueueAll(listOf(selection), destination, target)
         pickManyFolders.launch(null)
-    }
-
-    private fun persist(uri: android.net.Uri) {
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-        }
     }
 
     private fun displayNameOf(uri: String): String {

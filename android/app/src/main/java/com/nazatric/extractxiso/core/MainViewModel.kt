@@ -2,8 +2,10 @@ package com.nazatric.extractxiso.core
 
 import android.app.Application
 import android.content.Intent
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -79,26 +81,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun onSourcePicked(selection: SourceSelection) {
         viewModelScope.launch {
             _ui.value = _ui.value.copy(probing = true, message = null)
-            val probe = JobController.probe(selection.uri)
-            val sourceKind = probe?.source ?: SourceKind.Unknown
-            val available = Compatibility.targetsFor(sourceKind)
-            val previousTarget = _ui.value.target
-            val target = when {
-                previousTarget != null && previousTarget in available -> previousTarget
-                else -> available.firstOrNull()
-            }
-            _ui.value = _ui.value.copy(
-                source = selection,
-                probe = probe,
-                target = target,
-                probing = false,
-                message = if (probe == null) {
-                    "That file is not a readable Xbox image"
+            try {
+                if (selection is SourceSelection.Folder) {
+                    inspectFolder(selection)
                 } else {
-                    "$sourceKind · ${probe.fileCount} files · ${formatBytes(probe.totalBytes)}"
-                },
-            )
-            refreshEstimate()
+                    inspectDocument(selection)
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                // Never crash on a hostile/unreadable selection: log the full
+                // detail and surface a friendly inline error instead.
+                Log.e(TAG, "source inspection failed for ${selection.uri}", t)
+                _ui.value = _ui.value.copy(
+                    probing = false,
+                    message = "Could not read that selection — check the folder permission and try again",
+                )
+            }
+        }
+    }
+
+    /**
+     * Folder sources: ONE shallow DocumentsContract query classifies the root
+     * (default.xex/xbe or GOD data parts, case-insensitive) so the engine's
+     * four full tree walks never happen on the main thread.  The recursive
+     * file count/size runs in the background while the UI stays responsive.
+     */
+    private suspend fun inspectFolder(selection: SourceSelection.Folder) {
+        val app = getApplication<Application>()
+        val root = withContext(Dispatchers.IO) {
+            val children = SourceInspector.rootChildren(app, selection.uri)
+            if (children == null) null else SourceInspector.classifyRoot(children)
+        }
+        when (root) {
+            is RootClass.FolderRoot, is RootClass.GodRoot -> {
+                val kind = if (root is RootClass.GodRoot) SourceKind.God else SourceKind.Folder
+                // Minimal header probe: first bytes only, never the payload.
+                if (root is RootClass.FolderRoot) {
+                    withContext(Dispatchers.IO) {
+                        val head = SourceInspector.readLauncherHeader(app, selection.uri, root.launcher)
+                        val valid = SourceInspector.headerLooksValid(root.launcher.name, head)
+                        Log.i(
+                            TAG,
+                            "shallow probe: launcher='${root.launcher.name}' headerValid=$valid " +
+                                "size=${root.launcher.size}B tree=${selection.uri}",
+                        )
+                    }
+                }
+                val target = selectTarget(kind)
+                _ui.value = _ui.value.copy(
+                    source = selection,
+                    probe = ProbeResult(kind, fileCount = 0, totalBytes = 0, hasLauncher = root is RootClass.FolderRoot),
+                    target = target,
+                    probing = true,
+                    message = "Inspecting ${selection.displayName}…",
+                )
+                // Full recursive stats + size estimate, off the main thread.
+                viewModelScope.launch {
+                    val stats = withContext(Dispatchers.IO) {
+                        SourceInspector.fullStats(app, selection.uri)
+                    }
+                    if (_ui.value.source?.uri != selection.uri) return@launch
+                    if (stats != null) {
+                        val detail = buildString {
+                            append("$kind · ${stats.fileCount} files · ${formatBytes(stats.totalBytes)}")
+                            if (stats.unreadableDirs > 0) {
+                                append(" · ${stats.unreadableDirs} unreadable folder(s) skipped")
+                            }
+                        }
+                        _ui.value = _ui.value.copy(
+                            probe = ProbeResult(
+                                source = kind,
+                                fileCount = stats.fileCount,
+                                totalBytes = stats.totalBytes,
+                                hasLauncher = stats.hasLauncher || root is RootClass.FolderRoot,
+                            ),
+                            probing = false,
+                            message = detail,
+                        )
+                        Log.i(TAG, "full stats: $detail")
+                    } else {
+                        _ui.value = _ui.value.copy(
+                            probing = false,
+                            message = "$kind · file count unavailable",
+                        )
+                        Log.w(TAG, "full stats unavailable for ${selection.uri}")
+                    }
+                    refreshEstimate()
+                }
+            }
+            RootClass.UnknownRoot -> {
+                // Nothing at the root: fall back to the engine's full walk
+                // (still on Dispatchers.IO, so the UI never blocks).
+                inspectDocument(selection)
+            }
+            null -> {
+                _ui.value = _ui.value.copy(
+                    probing = false,
+                    message = "Could not list that folder — check the folder permission and try again",
+                )
+                Log.w(TAG, "root listing unavailable for ${selection.uri}")
+            }
+        }
+    }
+
+    /** Document sources (and the full-walk fallback): engine probe on IO. */
+    private suspend fun inspectDocument(selection: SourceSelection) {
+        val probe = withContext(Dispatchers.IO) { JobController.probe(selection.uri) }
+        val sourceKind = probe?.source ?: SourceKind.Unknown
+        _ui.value = _ui.value.copy(
+            source = selection,
+            probe = probe,
+            target = selectTarget(sourceKind),
+            probing = false,
+            message = if (probe == null) {
+                "That file is not a readable Xbox image"
+            } else {
+                "$sourceKind · ${probe.fileCount} files · ${formatBytes(probe.totalBytes)}"
+            },
+        )
+        refreshEstimate()
+    }
+
+    /** Keeps the current target when it still applies, otherwise the first. */
+    private fun selectTarget(sourceKind: SourceKind): OutputKind? {
+        val available = Compatibility.targetsFor(sourceKind)
+        val previousTarget = _ui.value.target
+        return if (previousTarget != null && previousTarget in available) {
+            previousTarget
+        } else {
+            available.firstOrNull()
         }
     }
 
@@ -301,6 +413,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     companion object {
+        private const val TAG = "MainViewModel"
+
         fun formatBytes(bytes: Long): String {
             if (bytes <= 0) return "0 B"
             val units = arrayOf("B", "KB", "MB", "GB", "TB")

@@ -160,6 +160,10 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // SourceInspector/SafPermissions log through android.util.Log; the JVM
+        // tests exercise those paths, so unmocked platform methods return
+        // defaults instead of throwing "not mocked".
+        unitTests.isReturnDefaultValues = true
         unitTests.all { it.useJUnit() }
     }
 }
