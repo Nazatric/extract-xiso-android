@@ -360,6 +360,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # gh resolves the repository through the checked-out git remote.
+      - uses: actions/checkout@v4
+
       # Same run's artifacts: the android job already proved the signature and
       # the arm64-v8a + armeabi-v7a coverage before uploading.
       - name: Download universal release APK
