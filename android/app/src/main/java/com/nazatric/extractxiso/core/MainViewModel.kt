@@ -33,7 +33,9 @@ data class MainUiState(
     val xbox360: Boolean = true,
     val split: Boolean = false,
     val advancedExpanded: Boolean = false,
-    val queueExpanded: Boolean = true,
+    // Collapsed by default: a fresh launch shows the chevron pointing DOWN
+    // (matching Advanced options) instead of UP over an empty list.
+    val queueExpanded: Boolean = false,
     /** True while the engine reads a freshly picked source. */
     val probing: Boolean = false,
     val message: String? = null,

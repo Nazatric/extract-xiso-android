@@ -320,7 +320,9 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
 private fun ThemeRow(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Theme", style = MaterialTheme.typography.titleSmall)
-        ShortChoiceGroup(
+        // Evenly weighted toggle row: every option stays visible on 360dp
+        // screens with 1.3x font, with no ButtonGroup overflow menu.
+        ChoiceGrid(
             options = ThemeMode.entries.map { it.label },
             selected = selected.ordinal,
             onSelected = { onSelect(ThemeMode.entries[it]) },
@@ -391,7 +393,10 @@ fun DefaultFormatGrid(
 private fun CompressionRow(selected: CompressionLevel, onSelect: (CompressionLevel) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Compression level", style = MaterialTheme.typography.titleSmall)
-        ShortChoiceGroup(
+        // Fast | Balanced | Max side by side: three evenly weighted toggles
+        // instead of a ButtonGroup that collapses the third option into a
+        // "..." overflow menu at 1.3x font scale.
+        ChoiceGrid(
             options = CompressionLevel.entries.map { it.label },
             selected = selected.ordinal,
             onSelected = { onSelect(CompressionLevel.entries[it]) },

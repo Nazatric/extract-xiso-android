@@ -19,6 +19,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.nazatric.extractxiso.core.CompressionLevel
 import com.nazatric.extractxiso.core.OutputKind
 import com.nazatric.extractxiso.core.OverwritePolicy
 import com.nazatric.extractxiso.ui.screens.ChoiceGrid
@@ -113,6 +114,24 @@ class LabelFitTest {
             }
         }
         listOf("Ask", "Skip", "Overwrite", "Keep").forEach { label -> assertLabelFits(label) }
+    }
+
+    @Test
+    fun compressionChoicesFitInsideTheConversionCard() {
+        rule.setContent {
+            Harness {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        ChoiceGrid(
+                            options = CompressionLevel.entries.map { it.label },
+                            selected = CompressionLevel.Balanced.ordinal,
+                            onSelected = {},
+                        )
+                    }
+                }
+            }
+        }
+        listOf("Fast", "Balanced", "Max").forEach { label -> assertLabelFits(label) }
     }
 
     @Test

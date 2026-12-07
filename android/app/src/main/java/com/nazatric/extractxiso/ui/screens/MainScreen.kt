@@ -800,7 +800,7 @@ private fun AdvancedOptions(
                             title = "Compression",
                             detail = ui.compression.detail,
                         ) {
-                            ShortChoiceGroup(
+                            ChoiceGrid(
                                 options = CompressionLevel.entries.map { it.label },
                                 selected = ui.compression.ordinal,
                                 onSelected = { onCompression(CompressionLevel.entries[it]) },

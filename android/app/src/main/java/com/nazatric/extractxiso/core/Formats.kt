@@ -78,7 +78,7 @@ enum class OutputKind(val code: Int, val label: String, val extension: String, v
 enum class CompressionLevel(val code: Int, val label: String, val detail: String) {
     Fast(1, "Fast", "LZ4 level 3 / Zstd level 3"),
     Balanced(2, "Balanced", "LZ4 level 9 / Zstd level 12"),
-    Maximum(3, "Maximum", "LZ4 level 12 / Zstd level 19"),
+    Maximum(3, "Max", "LZ4 level 12 / Zstd level 19"),
     ;
 
     companion object {
