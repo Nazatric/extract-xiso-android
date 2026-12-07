@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#12140F">
+<meta name="description" content="Support extract-xiso — the Xbox image toolkit for Android. Pay with FamPay UPI: nazaqat@fam">
+<title>Sponsor · extract-xiso</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2312140F'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%2398D070'/%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#12140F; --surface:#1B1E17; --surface2:#23271D; --line:#2E3427;
+    --lime:#98D070; --lime-soft:#C9E7AB; --text:#EDEFE4; --muted:#9BA391;
+    --radius:24px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    min-height:100vh;
+    display:flex;align-items:center;justify-content:center;
+    padding:32px 16px;
+    background:
+      radial-gradient(1000px 500px at 50% -10%, rgba(152,208,112,.14), transparent 60%),
+      radial-gradient(600px 400px at 90% 110%, rgba(152,208,112,.06), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    line-height:1.55;
+  }
+  .card{
+    width:100%;max-width:460px;
+    background:linear-gradient(180deg,#1E221A 0%, var(--surface) 30%);
+    border:1px solid var(--line);
+    border-radius:var(--radius);
+    padding:34px 28px 28px;
+    box-shadow:0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(152,208,112,.05);
+    text-align:center;
+  }
+  .brand{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:22px}
+  .brand .dot{width:12px;height:12px;border-radius:50%;background:var(--lime);box-shadow:0 0 14px rgba(152,208,112,.8)}
+  .brand .name{font-weight:800;letter-spacing:-.02em;font-size:17px}
+  .brand .tag{color:var(--muted);font-size:13px;font-weight:600}
+  h1{font-size:30px;font-weight:850;letter-spacing:-.03em;line-height:1.15}
+  h1 .heart{color:var(--lime)}
+  .sub{color:var(--muted);font-size:14.5px;margin:10px auto 24px;max-width:36ch}
+  .qr-frame{
+    position:relative;
+    background:var(--surface2);
+    border:1px solid var(--line);
+    border-radius:20px;
+    padding:14px;
+    margin-bottom:18px;
+  }
+  .qr-frame img{display:block;width:100%;max-width:300px;height:auto;margin:0 auto;border-radius:12px}
+  .qr-hint{font-size:12.5px;color:var(--muted);margin-top:10px;letter-spacing:.01em}
+  .upi-row{
+    display:flex;align-items:center;gap:10px;
+    background:var(--surface2);
+    border:1px dashed #3A4133;
+    border-radius:14px;
+    padding:10px 12px;
+    margin-bottom:16px;
+  }
+  .upi-label{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;flex-shrink:0}
+  .upi-id{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;font-weight:700;color:var(--lime-soft);flex:1;text-align:left;word-break:break-all}
+  .copy-btn{
+    flex-shrink:0;border:1px solid var(--line);background:#2A2F24;color:var(--text);
+    font:600 13px/1 inherit;padding:9px 13px;border-radius:10px;cursor:pointer;
+    transition:border-color .15s, background .15s, transform .1s;
+  }
+  .copy-btn:hover{border-color:var(--lime);background:#31382A}
+  .copy-btn:active{transform:scale(.97)}
+  .copy-btn.done{background:var(--lime);color:#12140F;border-color:var(--lime)}
+  .chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+  .chip{
+    border:1px solid var(--line);background:transparent;color:var(--muted);
+    font:700 13.5px/1 inherit;padding:10px 16px;border-radius:999px;cursor:pointer;
+    transition:all .15s;
+  }
+  .chip:hover{border-color:#4A5340;color:var(--text)}
+  .chip[aria-pressed="true"]{background:rgba(152,208,112,.14);border-color:var(--lime);color:var(--lime)}
+  .pay-btn{
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    width:100%;padding:16px;border:none;border-radius:16px;
+    background:var(--lime);color:#12140F;
+    font:850 16.5px/1 inherit;letter-spacing:-.01em;text-decoration:none;cursor:pointer;
+    box-shadow:0 8px 24px rgba(152,208,112,.28);
+    transition:transform .12s, box-shadow .12s, filter .12s;
+  }
+  .pay-btn:hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 12px 30px rgba(152,208,112,.36)}
+  .pay-btn:active{transform:translateY(0) scale(.99)}
+  .pay-hint{font-size:12.5px;color:var(--muted);margin-top:10px}
+  .links{display:flex;gap:18px;justify-content:center;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+  .links a{color:var(--muted);font-size:13.5px;font-weight:650;text-decoration:none;transition:color .15s}
+  .links a:hover{color:var(--lime)}
+  .note{font-size:12px;color:#7A8271;margin-top:14px}
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);
+    background:var(--lime);color:#12140F;font-weight:800;font-size:14px;
+    padding:11px 20px;border-radius:999px;opacity:0;pointer-events:none;
+    transition:opacity .2s, transform .2s;box-shadow:0 10px 30px rgba(0,0,0,.4);
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+  @media (max-width:400px){ .card{padding:26px 18px 22px} h1{font-size:26px} }
+  @media (prefers-reduced-motion:reduce){ *{transition:none!important} }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="name">extract-xiso</span>
+      <span class="tag">· Xbox image toolkit</span>
+    </div>
+
+    <h1>Sponsor <span class="heart">💚</span></h1>
+    <p class="sub">If the toolkit saves you a burn or two, fuel the next one — every bit keeps it fast, ad-free and telemetry-free.</p>
+
+    <div class="qr-frame">
+      <img src="sponsor-qr.png" alt="FamPay UPI QR code for nazaqat@fam" width="300" height="300">
+      <div class="qr-hint">Scan with any UPI app or your phone camera</div>
+    </div>
+
+    <div class="upi-row">
+      <span class="upi-label">UPI ID</span>
+      <span class="upi-id" id="upiId">nazaqat@fam</span>
+      <button class="copy-btn" id="copyBtn" type="button" aria-label="Copy UPI ID">Copy</button>
+    </div>
+
+    <div class="chips" role="group" aria-label="Suggested amounts">
+      <button class="chip" type="button" data-am="" aria-pressed="true">Any amount</button>
+      <button class="chip" type="button" data-am="100" aria-pressed="false">₹100</button>
+      <button class="chip" type="button" data-am="500" aria-pressed="false">₹500</button>
+      <button class="chip" type="button" data-am="1000" aria-pressed="false">₹1,000</button>
+    </div>
+
+    <a class="pay-btn" id="payBtn" href="upi://pay?pa=nazaqat@fam&amp;pn=Nazaqat&amp;cu=INR">
+      <span aria-hidden="true">⚡</span> Pay with UPI app
+    </a>
+    <div class="pay-hint">Opens FamPay or any UPI app on your phone</div>
+
+    <nav class="links">
+      <a href="https://github.com/Nazatric/extract-xiso-android">GitHub repo</a>
+      <a href="https://github.com/Nazatric/extract-xiso-android/releases">Releases</a>
+      <a href="https://github.com/Nazatric/extract-xiso-android/issues">Issues</a>
+    </nav>
+    <p class="note">Payments go directly to the developer via FamPay UPI — no middlemen, no fees.</p>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">UPI ID copied</div>
+
+<script>
+(function(){
+  var UPI_ID = "nazaqat@fam";
+  var payBtn = document.getElementById("payBtn");
+  var toast = document.getElementById("toast");
+  var copyBtn = document.getElementById("copyBtn");
+  var chips = Array.prototype.slice.call(document.querySelectorAll(".chip"));
+  var toastTimer;
+
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 1800);
+  }
+
+  function setAmount(am){
+    var href = "upi://pay?pa=" + encodeURIComponent(UPI_ID) + "&pn=Nazaqat&cu=INR";
+    if (am) href += "&am=" + am;
+    payBtn.setAttribute("href", href);
+    chips.forEach(function(c){
+      c.setAttribute("aria-pressed", c.getAttribute("data-am") === am ? "true" : "false");
+    });
+  }
+
+  chips.forEach(function(c){
+    c.addEventListener("click", function(){ setAmount(c.getAttribute("data-am")); });
+  });
+
+  function copyDone(){
+    copyBtn.textContent = "Copied ✓";
+    copyBtn.classList.add("done");
+    showToast("UPI ID copied — " + UPI_ID);
+    setTimeout(function(){
+      copyBtn.textContent = "Copy";
+      copyBtn.classList.remove("done");
+    }, 1800);
+  }
+
+  copyBtn.addEventListener("click", function(){
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(UPI_ID).then(copyDone).catch(fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  });
+
+  function fallbackCopy(){
+    var ta = document.createElement("textarea");
+    ta.value = UPI_ID;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); copyDone(); }
+    catch (e) { showToast("Copy failed — select the ID manually"); }
+    document.body.removeChild(ta);
+  }
+})();
+</script>
+</body>
+</html>
