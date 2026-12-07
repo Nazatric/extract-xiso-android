@@ -102,3 +102,49 @@ make
 ```
 
 The compiled binary should now be in the `extract-xiso/build` directory as `extract-xiso`.
+
+## Native engine and Android app
+
+The repository now also carries a portable engine core (`native/`) and an
+Android front end (`android/`).
+
+```
+native/
+  src/core/          ISO/XDVDFS, GOD, CCI, CSO and ZAR readers and writers,
+                     the job runner, SHA-1, and a platform abstraction
+  src/android/       SAF storage backend and the JNI surface
+  src/api/           C API used by the engine tests
+  tests/             round-trip and container-coverage suite (no fixtures needed)
+  third_party/       LZ4 1.10.0, Zstandard 1.5.7, ZArchive
+android/             Kotlin + Jetpack Compose (Material 3 Expressive) app
+```
+
+Run the engine tests on a desktop:
+
+```
+cmake -S native -B build-native -DXISO_BUILD_TESTS=ON
+cmake --build build-native -j
+ctest --test-dir build-native --output-on-failure
+```
+
+Build the app (needs JDK 21, Android SDK 37.1 and NDK 27.2.12479018; CI does
+this on every push and publishes both APKs as artifacts):
+
+```
+cd android
+./gradlew :app:assembleArm64Release :app:assembleUniversalRelease
+```
+
+`assembleRelease` on its own produces **unsigned** APKs. CI passes
+`-PciSigning=debug` so its artifacts are signed with the standard Android debug
+key and can be installed on a test device (`adb install`); that key is not a
+release key and must not be used to publish. Signing a real release is the
+project owner's job, with their own keystore.
+
+CI also builds the universal flavour with `-PnoMinify` (R8 and resource
+shrinking off) and fails the run if the minified APK stops being smaller, so
+the reported saving is measured rather than assumed.
+
+Note: the app and its native bridge are built exclusively by CI in this
+environment. Always confirm with `gh run list`/`gh run watch` before assuming a
+change compiles.

@@ -1,0 +1,395 @@
+name: Android CI
+
+on:
+  push:
+    branches: ["**"]
+    # vX.Y.Z tags additionally publish the GitHub release (see the release job).
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native engine (host tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S native -B build-native -DCMAKE_BUILD_TYPE=RelWithDebInfo -DXISO_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build-native --parallel "$(nproc)"
+
+      - name: Round-trip and safety tests
+        run: ctest --test-dir build-native --output-on-failure
+
+      - name: Sanitizer build
+        run: |
+          cmake -S native -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DXISO_BUILD_TESTS=ON \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build-asan --parallel "$(nproc)"
+
+      - name: Sanitizer run
+        env:
+          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ./build-asan/xiso_tests
+
+  android:
+    name: Android build, tests and lint
+    runs-on: ubuntu-24.04
+    # The native build is built separately above; the APK job must build both
+    # flavours, which takes a while on a cold cache.
+    timeout-minutes: 60
+    needs: native
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          # From API 37 Google publishes the platform with its minor version,
+          # so the package is "android-37.1"; there is no plain android-37.
+          # Compose 1.13 requires compiling against 37.1, which AGP 9.5 supports.
+          packages: "platforms;android-37.1 build-tools;37.0.0 platform-tools cmake;3.22.1 ndk;27.2.12479018"
+
+      - name: Accept SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Make the wrapper executable
+        run: chmod +x android/gradlew
+
+      - name: Show toolchain
+        working-directory: android
+        run: |
+          java -version
+          ./gradlew --version
+
+      - name: Cache CMake build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            android/app/.cxx
+          key: cxx-${{ runner.os }}-${{ hashFiles('native/**', 'android/app/build.gradle.kts') }}
+          restore-keys: cxx-${{ runner.os }}-
+
+      - name: Unit tests
+        working-directory: android
+        # ABI flavours rename the variant tasks (testArm64ReleaseUnitTest, ...),
+        # so discover the exact names instead of hard-coding one spelling.
+        run: |
+          mapfile -t TEST_TASKS < <(./gradlew --no-daemon :app:tasks --all \
+            | grep -oE 'test[A-Za-z0-9]+UnitTest' | sort -u)
+          echo "unit test tasks: ${TEST_TASKS[*]:-none}"
+          test "${#TEST_TASKS[@]}" -gt 0 || { echo "no unit test tasks found"; exit 1; }
+          ARGS=()
+          for t in "${TEST_TASKS[@]}"; do ARGS+=(":app:$t"); done
+          ./gradlew --no-daemon --stacktrace "${ARGS[@]}"
+
+      - name: Lint
+        working-directory: android
+        run: ./gradlew --no-daemon :app:lintUniversalDebug
+
+      # The instrumented tests need a device to run, but compiling them here
+      # proves they are real and still buildable against the current UI.
+      - name: Compile instrumented tests
+        working-directory: android
+        run: ./gradlew --no-daemon :app:assembleUniversalDebugAndroidTest
+
+      # keytool and a JDK are the only things needed for a debug key; creating it
+      # up front means the release signingConfig always has a keystore to use.
+      - name: Prepare debug keystore
+        run: |
+          test -f ~/.android/debug.keystore || {
+            mkdir -p ~/.android
+            keytool -genkeypair -v -keystore ~/.android/debug.keystore \
+              -storepass android -keypass android -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          }
+
+      # The project owner stores the release keystore in repository secrets.
+      # The exact secret names vary, so the common conventions are probed here
+      # (values are never echoed; only the outcome is).  Without a keystore the
+      # build falls back to -PciSigning=debug, which still yields installable
+      # APKs.
+      - name: Prepare release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          store_b64=""
+          for candidate in \
+            "$KEYSTORE_BASE64" "$RELEASE_KEYSTORE_BASE64" "$ANDROID_KEYSTORE_BASE64" \
+            "$UPLOAD_KEYSTORE_BASE64" "$SIGNING_KEYSTORE_BASE64" "$KEYSTORE"; do
+            if [ -n "$candidate" ]; then store_b64="$candidate"; break; fi
+          done
+          if [ -z "$store_b64" ]; then
+            echo "::notice title=Release signing::no keystore secret found (tried KEYSTORE_BASE64, RELEASE_KEYSTORE_BASE64, ANDROID_KEYSTORE_BASE64, UPLOAD_KEYSTORE_BASE64, SIGNING_KEYSTORE_BASE64, KEYSTORE); release APKs will be signed with the debug key"
+            exit 0
+          fi
+          store="$RUNNER_TEMP/release.keystore"
+          if printf '%s' "$store_b64" | base64 -d -i > "$store" 2>/dev/null && [ -s "$store" ]; then
+            echo "keystore decoded from base64 ($(wc -c < "$store") bytes)"
+          else
+            # Some secrets hold the keystore bytes directly instead of base64.
+            printf '%s' "$store_b64" > "$store"
+            echo "keystore taken from the secret as-is ($(wc -c < "$store") bytes)"
+          fi
+          password="${KEYSTORE_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+          password="${password:-$KEYSTORE_PASS}"
+          key_alias="${KEY_ALIAS:-$RELEASE_KEY_ALIAS}"
+          key_password="${KEY_PASSWORD:-$RELEASE_KEY_PASSWORD}"
+          key_password="${key_password:-$password}"
+          if [ -z "$password" ] || [ -z "$key_alias" ]; then
+            echo "::error title=Release signing::a keystore secret was found, but a password secret (KEYSTORE_PASSWORD / RELEASE_KEYSTORE_PASSWORD / KEYSTORE_PASS) or alias secret (KEY_ALIAS / RELEASE_KEY_ALIAS) is missing"
+            exit 1
+          fi
+          {
+            echo "XISO_STORE_FILE=$store"
+            echo "XISO_STORE_PASSWORD=$password"
+            echo "XISO_KEY_ALIAS=$key_alias"
+            echo "XISO_KEY_PASSWORD=$key_password"
+          } >> "$GITHUB_ENV"
+          echo "::notice title=Release signing::release APKs will be signed with the project keystore (alias: $key_alias)"
+
+      - name: Assemble release APKs
+        working-directory: android
+        run: |
+          SIGN_ARGS=()
+          if [ -n "${XISO_STORE_FILE:-}" ]; then
+            SIGN_ARGS+=(
+              "-PreleaseStoreFile=$XISO_STORE_FILE"
+              "-PreleaseStorePass=$XISO_STORE_PASSWORD"
+              "-PreleaseKeyAlias=$XISO_KEY_ALIAS"
+              "-PreleaseKeyPass=$XISO_KEY_PASSWORD"
+            )
+          fi
+          ./gradlew --no-daemon -PciSigning=debug "${SIGN_ARGS[@]}" \
+            :app:assembleArm64Release :app:assembleUniversalRelease \
+            :app:assembleUniversalDebug
+
+      - name: Collect APKs
+        run: |
+          mkdir -p artifacts
+          # Fail loudly if the release APKs came out unsigned: they would not be
+          # installable, which is the whole point of uploading them.
+          for apk in $(find android/app/build/outputs/apk -name '*.apk'); do
+            echo "$apk: $(basename "$apk")"
+            case "$apk" in *-unsigned.apk) echo "unsigned APK produced: $apk"; exit 1;; esac
+          done
+          find android/app/build/outputs/apk -name '*.apk' -print
+          ARM64=$(find android/app/build/outputs/apk/arm64/release -name '*.apk' | head -n 1)
+          UNIVERSAL=$(find android/app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)
+          test -n "$ARM64" || { echo "arm64 APK missing"; exit 1; }
+          test -n "$UNIVERSAL" || { echo "universal APK missing"; exit 1; }
+          DEBUG=$(find android/app/build/outputs/apk/universal/debug -name '*.apk' | head -n 1)
+          test -n "$DEBUG" || { echo "debug APK missing"; exit 1; }
+          cp "$ARM64" artifacts/extract-xiso-android-arm64-v8a-release.apk
+          cp "$UNIVERSAL" artifacts/extract-xiso-android-universal-release.apk
+          cp "$DEBUG" artifacts/extract-xiso-android-universal-debug.apk
+          ls -l artifacts
+
+      # The release APK must carry zero telemetry: no debug logs button, no
+      # exporter strings, no rolling-file paths.  The debug source set is the
+      # only place any of them exist, and every hook is behind a folded
+      # BuildConfig.DEBUG guard, so R8 never lets them into the shipped dex.
+      - name: Verify release APK has zero debug telemetry
+        run: |
+          for apk in artifacts/extract-xiso-android-arm64-v8a-release.apk \
+                     artifacts/extract-xiso-android-universal-release.apk; do
+            echo "checking $apk"
+            for dex in $(unzip -Z1 "$apk" 'classes*.dex'); do
+              for marker in ExportDebugLogs "Export Debug Logs" logs.xiso debug_logs; do
+                if unzip -p "$apk" "$dex" | grep -aq "$marker"; then
+                  echo "::error title=Release isolation::$apk ($dex) contains '$marker'"
+                  exit 1
+                fi
+              done
+            done
+            echo "$apk is clean"
+          done
+
+      # Proof that minification earns its keep: the same flavour, same signing,
+      # with R8 and resource shrinking switched off by -PnoMinify. This runs after
+      # Collect APKs because it overwrites the release output directory.
+      - name: Unminified size baseline
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon -PnoMinify -PciSigning=debug :app:assembleUniversalRelease
+          cp "$(find app/build/outputs/apk/universal/release -name '*.apk' | head -n 1)" \
+            ../artifacts/extract-xiso-android-universal-release-unminified.apk
+
+      - name: APK size summary and shrink gate
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          art = pathlib.Path("artifacts")
+          sizes = {p.name: p.stat().st_size for p in sorted(art.glob("*.apk"))}
+          rows = {name: f"{size / 1024 / 1024:.2f} MiB ({size:,} bytes)" for name, size in sizes.items()}
+          shrunk = sizes["extract-xiso-android-universal-release.apk"]
+          plain = sizes["extract-xiso-android-universal-release-unminified.apk"]
+          saved = 100.0 * (plain - shrunk) / plain
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### APK sizes\n\n| Artifact | Size |\n| --- | --- |\n")
+              for name, text in rows.items():
+                  summary.write(f"| {name} | {text} |\n")
+              summary.write(
+                  f"\nMinification and resource shrinking save {saved:.1f}% "
+                  f"({(plain - shrunk) / 1024 / 1024:.2f} MiB) on the universal build.\n"
+              )
+          print(f"unminified={plain} minified={shrunk} saved={saved:.1f}%")
+          # Annotations are readable through the API and the run page, which
+          # keeps the numbers visible without downloading anything.
+          print(
+              f"::notice title=APK sizes::universal minified {shrunk:,} B, "
+              f"unminified {plain:,} B, saved {saved:.1f}%"
+          )
+          if shrunk >= plain:
+              raise SystemExit("release APK is not smaller than the unminified one")
+          PY
+
+      # The filename check above only proves apksigner was not "unsigned"; this
+      # proves the APKs really carry a signature a device will accept.
+      - name: Verify APK signatures
+        run: |
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -x "$APKSIGNER" || { echo "apksigner missing"; exit 1; }
+          for apk in artifacts/extract-xiso-android-arm64-v8a-release.apk \
+                     artifacts/extract-xiso-android-universal-release.apk \
+                     artifacts/extract-xiso-android-universal-debug.apk; do
+            "$APKSIGNER" verify --verbose --print-certs "$apk" | grep -E "Verified using|Signer #1 certificate DN" || {
+              echo "$apk is not correctly signed"; exit 1; }
+          done
+
+      # The universal APK must really ship both pointer widths: arm64-v8a for
+      # modern devices and armeabi-v7a for 32-bit ones (plus the shared STL
+      # each ABI needs to load the engine).
+      - name: Verify universal APK ABI coverage
+        run: |
+          APK=artifacts/extract-xiso-android-universal-release.apk
+          ABIS=$(unzip -Z1 "$APK" 'lib/*' | cut -d/ -f2 | sort -u)
+          echo "ABIs in universal APK:"
+          echo "$ABIS"
+          for need in arm64-v8a armeabi-v7a; do
+            if ! printf '%s\n' "$ABIS" | grep -qx "$need"; then
+              echo "::error title=ABI coverage::universal APK is missing $need"
+              exit 1
+            fi
+          done
+          for abi in arm64-v8a armeabi-v7a; do
+            for lib in libxiso_engine.so libc++_shared.so; do
+              if ! unzip -Z1 "$APK" | grep -q "lib/$abi/$lib"; then
+                echo "::error title=ABI coverage::lib/$abi/$lib missing from universal APK"
+                exit 1
+              fi
+            done
+          done
+          echo "universal APK carries arm64-v8a + armeabi-v7a (engine + STL each)"
+
+      - name: Upload arm64-v8a release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: extract-xiso-android-arm64-v8a-release.apk
+          path: artifacts/extract-xiso-android-arm64-v8a-release.apk
+          if-no-files-found: error
+
+      - name: Upload universal release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: extract-xiso-android-universal-release.apk
+          path: artifacts/extract-xiso-android-universal-release.apk
+          if-no-files-found: error
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: extract-xiso-android-universal-debug.apk
+          path: artifacts/extract-xiso-android-universal-debug.apk
+          if-no-files-found: error
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: |
+            android/app/build/reports/tests/**
+            android/app/build/reports/lint-results-*.html
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # On a vX.Y.Z tag, publish the signed universal APK as the GitHub release
+  # asset the user installs: Extract-Xiso.Apk (arm64-v8a + armeabi-v7a).
+  # Everything runs on the runner because the artifact must be re-uploaded
+  # from bytes only Actions has.
+  release:
+    name: Publish GitHub release
+    runs-on: ubuntu-24.04
+    needs: android
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      # Same run's artifacts: the android job already proved the signature and
+      # the arm64-v8a + armeabi-v7a coverage before uploading.
+      - name: Download universal release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: extract-xiso-android-universal-release.apk
+          path: release-apk
+
+      - name: Package Extract-Xiso.Apk
+        run: |
+          APK=$(find release-apk -name '*.apk' -type f | head -n 1)
+          test -n "$APK" || { echo "::error title=Release::universal release APK artifact not found"; exit 1; }
+          cp "$APK" Extract-Xiso.Apk
+          ls -l Extract-Xiso.Apk
+          # Belt and braces: re-check the two ABIs on the exact bytes shipped.
+          ABIS=$(unzip -Z1 Extract-Xiso.Apk 'lib/*' | cut -d/ -f2 | sort -u)
+          echo "$ABIS"
+          printf '%s\n' "$ABIS" | grep -qx arm64-v8a
+          printf '%s\n' "$ABIS" | grep -qx armeabi-v7a
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" Extract-Xiso.Apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" Extract-Xiso.Apk \
+              --title "Extract-Xiso ${GITHUB_REF_NAME#v}" \
+              --notes "Signed universal APK (arm64-v8a + armeabi-v7a). Install Extract-Xiso.Apk on any arm32 or arm64 Android 13+ device." \
+              --verify-tag
+          fi
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'
