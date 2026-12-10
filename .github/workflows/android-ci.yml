@@ -358,7 +358,7 @@ jobs:
     name: Publish debug build
     runs-on: ubuntu-24.04
     needs: android
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write
     steps:
@@ -423,8 +423,11 @@ jobs:
           # Keep it a pre-release with fresh notes on every publish, so the
           # stable release keeps the "Latest" badge.
           gh release edit debug --prerelease --latest=false --notes-file notes.md
-          gh release view debug --json tagName,isPrerelease,isLatest,assets \
-            --jq '"\(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest) assets=\([.assets[].name] | join(","))"'
+          # Post-condition through the REST API: gh's --json does not expose
+          # "latest" on every runner version, the API always does.
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/debug" \
+            --jq '"debug release: prerelease=\(.prerelease) assets=\([.assets[] | "\(.name) (\(.size) bytes)"] | join(", "))"'
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '"latest release is still \(.tag_name)"'
 
   # On a vX.Y.Z tag, publish the signed universal APK as the GitHub release
   # asset the user installs: Extract-Xiso.Apk (arm64-v8a + armeabi-v7a).
