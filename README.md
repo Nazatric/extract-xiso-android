@@ -34,6 +34,9 @@ Make, convert, and open Xbox ISOs — from your phone.
 2. Open it — if Android asks, allow installs from this source.
 3. Pick a source (an `.iso` / `.xiso`, or a folder with `default.xex` in it), choose where things should go, and press **Start**.
 
+> [!TIP]
+> **Something misbehaving?** Install the [debug build](https://github.com/Nazatric/extract-xiso-android/releases/tag/debug) — it installs beside the release app, records what actually happened, and saves the logs from **Settings → Export Debug Logs** so you can attach them to an issue. The release APK itself has no logging, and that is on purpose.
+
 ## Features
 
 - **📀 Six formats** — XISO ⇄ folder extract, plus GOD, CCI, CSO and ZAR whenever you need them.
@@ -140,7 +143,9 @@ On every push CI runs the unit tests for both variants, lint, and the native
 suite under sanitizers, then uploads signed `arm64-v8a`, `universal` and `debug`
 APKs. Two gates guard the release: the APK fails the build if a single
 debug-telemetry string sneaks into the dex, and again if the universal APK is
-missing either `armeabi-v7a` or `arm64-v8a`.
+missing either `armeabi-v7a` or `arm64-v8a`. Pushes to `master` also refresh the
+[debug pre-release](https://github.com/Nazatric/extract-xiso-android/releases/tag/debug),
+which is the same debug APK published for testers.
 
 </details>
 
