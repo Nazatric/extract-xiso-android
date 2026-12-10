@@ -348,6 +348,84 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Testers cannot download Actions artifacts without a GitHub login, and the
+  # shipped release APK is deliberately telemetry-free (that is what makes it
+  # fast and quiet — there is no log button to press).  So every push to master
+  # republishes the log-carrying debug build as a rolling pre-release that needs
+  # no account to download.  It never becomes "Latest": the stable release stays
+  # the one the README links to.
+  debug-release:
+    name: Publish debug build
+    runs-on: ubuntu-24.04
+    needs: android
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # The android job already verified this APK's signature; these bytes are
+      # exactly what it uploaded.
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: extract-xiso-android-universal-debug.apk
+          path: debug-apk
+
+      - name: Prepare Extract-Xiso-Debug.Apk
+        run: |
+          APK=$(find debug-apk -name '*.apk' -type f | head -n 1)
+          test -n "$APK" || { echo "::error title=Debug release::debug APK artifact not found"; exit 1; }
+          cp "$APK" Extract-Xiso-Debug.Apk
+          ls -l Extract-Xiso-Debug.Apk
+          # Phone devices must both be covered before this goes public.
+          for need in arm64-v8a armeabi-v7a; do
+            unzip -Z1 Extract-Xiso-Debug.Apk | grep -qx "lib/$need/libxiso_engine.so" \
+              || { echo "::error title=Debug release::debug APK is missing $need"; exit 1; }
+          done
+          echo "debug APK carries arm64-v8a + armeabi-v7a"
+
+      - name: Publish rolling debug release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          cat > notes.md <<MD
+          **For troubleshooting, not everyday use.** This is the current master build with the
+          full log recorder switched on — the release APK carries none of it, by design.
+
+          ### How to send logs
+
+          1. Install \`Extract-Xiso-Debug.Apk\`. It installs **beside** the release app
+             (its own app id, labelled *extract-xiso Debug*), so nothing is replaced.
+          2. Reproduce the problem.
+          3. Open **Settings → Export Debug Logs** (bottom of the screen).
+          4. The app saves 5 files to \`Download/logs.xiso/\`. Attach them — or a zip — to a
+             [new issue](https://github.com/Nazatric/extract-xiso-android/issues/new).
+
+          ### What is in it
+
+          - Every format supported by the release build, for arm64-v8a, armeabi-v7a and x86_64.
+          - Rolling UI, engine, crash and ANR logs, plus logcat and a device summary at export time.
+          - Signed with the Android debug key, so Play Protect may ask you to confirm the install.
+
+          Built from \`${COMMIT_SHA}\` on $(date -u '+%Y-%m-%d %H:%M UTC').
+          MD
+          if gh release view debug >/dev/null 2>&1; then
+            gh release upload debug Extract-Xiso-Debug.Apk --clobber
+          else
+            gh release create debug Extract-Xiso-Debug.Apk \
+              --target "$COMMIT_SHA" \
+              --title "extract-xiso debug build (rolling)" \
+              --prerelease --latest=false --notes-file notes.md \
+              || gh release upload debug Extract-Xiso-Debug.Apk --clobber
+          fi
+          # Keep it a pre-release with fresh notes on every publish, so the
+          # stable release keeps the "Latest" badge.
+          gh release edit debug --prerelease --latest=false --notes-file notes.md
+          gh release view debug --json tagName,isPrerelease,isLatest,assets \
+            --jq '"\(.tagName) prerelease=\(.isPrerelease) latest=\(.isLatest) assets=\([.assets[].name] | join(","))"'
+
   # On a vX.Y.Z tag, publish the signed universal APK as the GitHub release
   # asset the user installs: Extract-Xiso.Apk (arm64-v8a + armeabi-v7a).
   # Everything runs on the runner because the artifact must be re-uploaded
