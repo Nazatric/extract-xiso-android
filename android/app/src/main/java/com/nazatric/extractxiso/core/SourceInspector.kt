@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import java.io.FileInputStream
+import java.io.InputStream
 import java.util.Locale
 
 /**
@@ -226,7 +227,7 @@ object SourceInspector {
         return try {
             context.contentResolver.openFileDescriptor(doc, "r")?.use { pfd ->
                 FileInputStream(pfd.fileDescriptor).use { stream ->
-                    stream.readNBytes(HEADER_BYTES)
+                    readUpTo(stream, HEADER_BYTES)
                 }
             }
         } catch (t: Throwable) {
@@ -241,4 +242,23 @@ object SourceInspector {
         val rootId = rootDocumentId(treeUri) ?: return null
         return walkStats(rootId) { id -> queryChildren(context, tree, id) }
     }
+}
+
+/**
+ * Reads at most [limit] bytes, stopping quietly at the end of the stream.
+ *
+ * `InputStream.readNBytes` is a Java 9 API that only reached Android in 13
+ * (API 33); using it here would have thrown NoSuchMethodError on Android 8
+ * through 12 the moment someone inspected a folder.  The loop is the portable
+ * equivalent, and it never reads past the header the caller asked for.
+ */
+internal fun readUpTo(stream: InputStream, limit: Int): ByteArray {
+    val buffer = ByteArray(limit)
+    var filled = 0
+    while (filled < limit) {
+        val read = stream.read(buffer, filled, limit - filled)
+        if (read <= 0) break
+        filled += read
+    }
+    return if (filled == limit) buffer else buffer.copyOf(filled)
 }
