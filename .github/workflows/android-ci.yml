@@ -219,6 +219,23 @@ jobs:
           cp "$DEBUG" artifacts/extract-xiso-android-universal-debug.apk
           ls -l artifacts
 
+      # The "Android 8.0+" promise is read back off the bytes that ship, not
+      # trusted from the Gradle file: aapt2 reports the minSdk baked into each
+      # manifest, and anything other than 26 fails the build.
+      - name: Verify the Android 8.0 floor in the built APKs
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          test -x "$AAPT2" || { echo "aapt2 missing"; exit 1; }
+          for apk in artifacts/*.apk; do
+            case "$apk" in *unminified*) continue;; esac
+            MIN=$("$AAPT2" dump badging "$apk" | awk -F"'" '/^sdkVersion:/ {print $2}')
+            echo "$apk -> minSdk $MIN"
+            if [ "$MIN" != "26" ]; then
+              echo "::error title=Android floor::$apk declares minSdk $MIN, expected 26"
+              exit 1
+            fi
+          done
+
       # The release APK must carry zero telemetry: no debug logs button, no
       # exporter strings, no rolling-file paths.  The debug source set is the
       # only place any of them exist, and every hook is behind a folded
@@ -348,6 +365,59 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Real hardware behaviour, not inference: one emulator per Android release
+  # the app claims to support, ranging from the 8.0 floor to the current line.
+  # It installs the universal debug APK (which carries x86_64 for the emulator)
+  # and proves the app actually starts and stays up on that OS — the storage,
+  # notification and foreground-service rules all differ across these versions,
+  # so a compile-time check is not evidence enough.
+  compat-smoke:
+    name: Launch smoke test (Android ${{ matrix.android }})
+    runs-on: ubuntu-24.04
+    needs: android
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, android: "8.0 (Oreo)" }
+          - { api: 28, android: "9 (Pie)" }
+          - { api: 29, android: "10 (Q)" }
+          - { api: 30, android: "11 (R)" }
+          - { api: 31, android: "12 (S)" }
+          - { api: 33, android: "13 (T)" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download debug APK
+        uses: actions/download-artifact@v4
+        with:
+          name: extract-xiso-android-universal-debug.apk
+          path: smoke
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install, launch and watch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+            -no-snapshot -camera-back none -camera-front none
+          # One script file, not a dozen YAML lines: the action shells out to
+          # `script:` line by line, so variables would never survive between
+          # lines.  ci/smoke-test.sh holds the whole check.
+          script: bash ci/smoke-test.sh
+
   # Testers cannot download Actions artifacts without a GitHub login, and the
   # shipped release APK is deliberately telemetry-free (that is what makes it
   # fast and quiet — there is no log button to press).  So every push to master
@@ -473,7 +543,7 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" Extract-Xiso.Apk \
               --title "Extract-Xiso ${GITHUB_REF_NAME#v}" \
-              --notes "Signed universal APK (arm64-v8a + armeabi-v7a). Install Extract-Xiso.Apk on any arm32 or arm64 Android 13+ device." \
+              --notes "Signed universal APK (arm64-v8a + armeabi-v7a). Install Extract-Xiso.Apk on any arm32 or arm64 Android 8.0+ device." \
               --verify-tag
           fi
           gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'
