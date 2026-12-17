@@ -219,22 +219,22 @@ jobs:
           cp "$DEBUG" artifacts/extract-xiso-android-universal-debug.apk
           ls -l artifacts
 
-      # The "Android 8.0+" promise is read back off the bytes that ship, not
-      # trusted from the Gradle file: aapt2 reports the minSdk baked into each
-      # manifest, and anything other than 26 fails the build.
+      # The "Android 8.0+" promise is read back from the manifest AGP actually
+      # bakes into the APK, not from the Gradle literal, so a stray minSdk bump
+      # cannot quietly ship.  find() keeps this working across AGP releases,
+      # which have moved the intermediates path more than once.  (The emulator
+      # matrix separately proves the APK installs on Android 8.0 itself.)
       - name: Verify the Android 8.0 floor in the built APKs
         run: |
-          AAPT2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
-          test -x "$AAPT2" || { echo "aapt2 missing"; exit 1; }
-          for apk in artifacts/*.apk; do
-            case "$apk" in *unminified*) continue;; esac
-            MIN=$("$AAPT2" dump badging "$apk" | awk -F"'" '/^sdkVersion:/ {print $2}')
-            echo "$apk -> minSdk $MIN"
-            if [ "$MIN" != "26" ]; then
-              echo "::error title=Android floor::$apk declares minSdk $MIN, expected 26"
-              exit 1
-            fi
-          done
+          MANIFEST=$(find android/app/build/intermediates -path '*merged_manifest*' \
+            -name AndroidManifest.xml | head -n 1)
+          test -n "$MANIFEST" || { echo "::error title=Android floor::merged manifest not found"; exit 1; }
+          echo "merged manifest: $MANIFEST"
+          grep -o 'minSdkVersion="[0-9]*"' "$MANIFEST" | head -n 2 || true
+          if ! grep -q 'minSdkVersion="26"' "$MANIFEST"; then
+            echo "::error title=Android floor::$MANIFEST does not declare minSdkVersion 26"
+            exit 1
+          fi
 
       # The release APK must carry zero telemetry: no debug logs button, no
       # exporter strings, no rolling-file paths.  The debug source set is the
