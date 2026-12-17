@@ -149,9 +149,10 @@ missing either `armeabi-v7a` or `arm64-v8a`. Pushes to `master` also refresh the
 which is the same debug APK published for testers.
 
 A separate `compat-smoke` job then boots an emulator for Android 8.0, 9, 10, 11,
-12 and 13, installs the debug APK and fails the build if the process dies, if
-the crash buffer mentions the app, or if the main screen never comes up. That is
-the evidence behind the "Android 8.0+" claim, not an assumption.
+12 and 13, installs **both** the debug APK and the R8-minified release APK that
+ships, launches the app, and fails the build if the process dies, if the crash
+buffer names it, or if the main screen never comes up. A tag cannot publish
+until that matrix is green — the "Android 8.0+" claim is measured, not assumed.
 
 </details>
 
