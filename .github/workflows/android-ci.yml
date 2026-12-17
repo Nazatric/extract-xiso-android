@@ -375,7 +375,6 @@ jobs:
     name: Launch smoke test (Android ${{ matrix.android }})
     runs-on: ubuntu-24.04
     needs: android
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -389,6 +388,15 @@ jobs:
           - { api: 33, android: "13 (T)" }
     steps:
       - uses: actions/checkout@v4
+
+      # Both builds go on the emulator: the debug APK for the log-writing
+      # variant testers use, and the R8-minified release APK that is actually
+      # shipped.  Shrinking is exactly what can break on an older runtime.
+      - name: Download the universal release APK
+        uses: actions/download-artifact@v4
+        with:
+          name: extract-xiso-android-universal-release.apk
+          path: smoke/release
 
       - name: Download debug APK
         uses: actions/download-artifact@v4
@@ -506,7 +514,8 @@ jobs:
   release:
     name: Publish GitHub release
     runs-on: ubuntu-24.04
-    needs: android
+    # A tag publishes only what the emulator matrix has actually launched.
+    needs: [android, compat-smoke]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
