@@ -219,6 +219,23 @@ jobs:
           cp "$DEBUG" artifacts/extract-xiso-android-universal-debug.apk
           ls -l artifacts
 
+      # The "Android 8.0+" promise is read back off the bytes that ship, not
+      # trusted from the Gradle file: aapt2 reports the minSdk baked into each
+      # manifest, and anything other than 26 fails the build.
+      - name: Verify the Android 8.0 floor in the built APKs
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          test -x "$AAPT2" || { echo "aapt2 missing"; exit 1; }
+          for apk in artifacts/*.apk; do
+            case "$apk" in *unminified*) continue;; esac
+            MIN=$("$AAPT2" dump badging "$apk" | awk -F"'" '/^sdkVersion:/ {print $2}')
+            echo "$apk -> minSdk $MIN"
+            if [ "$MIN" != "26" ]; then
+              echo "::error title=Android floor::$apk declares minSdk $MIN, expected 26"
+              exit 1
+            fi
+          done
+
       # The release APK must carry zero telemetry: no debug logs button, no
       # exporter strings, no rolling-file paths.  The debug source set is the
       # only place any of them exist, and every hook is behind a folded
