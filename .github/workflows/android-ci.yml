@@ -396,8 +396,9 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
             -no-snapshot -camera-back none -camera-front none
+          # Note: the action runs this with `sh`, so no bash-only options.
           script: |
-            set -euo pipefail
+            set -eu
             APK=$(find smoke -name '*.apk' | head -n 1)
             test -n "$APK" || { echo "::error title=Smoke::debug APK missing"; exit 1; }
             adb shell getprop ro.build.version.release
