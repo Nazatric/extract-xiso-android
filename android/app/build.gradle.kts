@@ -4,8 +4,8 @@ plugins {
 }
 
 // Version information lives in one place so the About screen and the APK agree.
-val appVersionName = "1.0.0"
-val appVersionCode = 1
+val appVersionName = "1.1.0"
+val appVersionCode = 2
 
 android {
     namespace = "com.nazatric.extractxiso"
@@ -20,7 +20,15 @@ android {
 
     defaultConfig {
         applicationId = "com.nazatric.extractxiso"
-        minSdk = 33
+        // Android 8.0 (Oreo) is the floor.  It is the oldest release that
+        // carries every platform piece the app leans on without a shim:
+        // notification channels and startForegroundService (26), adaptive
+        // icons (26), java.nio.file (26), and it is above the 24 that Compose
+        // 1.13 and the current AndroidX libraries require.  Anything older
+        // would mean keeping parallel code paths for a rounding error of
+        // devices, and SAF — the whole storage model here — has been there
+        // since 5.0 anyway.
+        minSdk = 26
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName

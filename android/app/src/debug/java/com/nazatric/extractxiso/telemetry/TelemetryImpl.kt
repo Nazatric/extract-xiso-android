@@ -13,6 +13,8 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
 import android.util.Log
+import androidx.annotation.RequiresApi
+import androidx.core.content.pm.PackageInfoCompat
 import com.nazatric.extractxiso.BuildConfig
 import com.nazatric.extractxiso.core.AppSettings
 import java.io.File
@@ -183,6 +185,10 @@ class TelemetryImpl : TelemetryBackend {
     }
 
     private fun recordHistoricalExits() {
+        // ApplicationExitInfo and getHistoricalProcessExitReasons() arrived in
+        // Android 11 (API 30).  On 8.0-10 there is nothing to read, and calling
+        // it would only throw NoSuchMethodError into the runCatching below.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         runCatching {
             val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
             val exits = manager.getHistoricalProcessExitReasons(app.packageName, 0, 10)
@@ -223,9 +229,9 @@ class TelemetryImpl : TelemetryBackend {
                 files.add(channel.fileName to readChannel(channel.fileName))
             }
             files.add("05_logcat_dump.log" to dumpLogcat())
-            val count = Downloads.write(context, files)
-            log(TelemetryChannel.UI, "exported $count files to Download/logs.xiso/")
-            ExportResult(true, count, "Download/logs.xiso/", null)
+            val (count, location) = Downloads.write(context, files)
+            log(TelemetryChannel.UI, "exported $count files to $location")
+            ExportResult(true, count, location, null)
         } catch (t: Throwable) {
             Log.e(TAG, "export failed", t)
             log(TelemetryChannel.UI, "export failed: ${t.javaClass.simpleName}: ${t.message}")
@@ -261,8 +267,10 @@ class TelemetryImpl : TelemetryBackend {
         val packageInfo = runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0)
         }.getOrNull()
+        // PackageInfo.longVersionCode is API 28+; the compat helper reads it
+        // where it exists and falls back to versionCode on Android 8.0/8.1.
         val version = if (packageInfo != null) {
-            "${packageInfo.versionName} (code ${packageInfo.longVersionCode})"
+            "${packageInfo.versionName} (code ${PackageInfoCompat.getLongVersionCode(packageInfo)})"
         } else {
             "?"
         }
@@ -324,46 +332,71 @@ class TelemetryImpl : TelemetryBackend {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "?"
     }.getOrDefault("?")
 
-    /** MediaStore.Downloads writer (API 29+) with a legacy file fallback. */
+    /**
+     * Where the five report files land.
+     *
+     * Android 10+ writes into the shared Downloads folder through MediaStore,
+     * which needs no permission at all.  Android 8.0 and 9 would need the
+     * WRITE_EXTERNAL_STORAGE runtime permission for that, which the app has no
+     * business asking for just to export logs — so there the files go to the
+     * app's own external Download folder instead, which any file manager can
+     * still open and which needs no permission.
+     */
     private object Downloads {
-        private const val FOLDER = "logs.xiso/"
 
-        fun write(context: Context, files: List<Pair<String, ByteArray>>): Int {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val resolver = context.contentResolver
-                var count = 0
-                for ((name, bytes) in files) {
-                    deleteExisting(resolver, name)
-                    val values = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER)
-                        put(MediaStore.MediaColumns.IS_PENDING, 1)
-                    }
-                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                        ?: throw IllegalStateException("MediaStore insert failed for $name")
-                    resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: throw IllegalStateException("Cannot open $uri for $name")
-                    values.clear()
-                    values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    count++
-                }
-                return count
+        private const val FOLDER = "logs.xiso"
+
+        /** Returns the number of files written and a human-readable location. */
+        fun write(context: Context, files: List<Pair<String, ByteArray>>): Pair<Int, String> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return writeToSharedDownloads(context, files) to "Download/$FOLDER/"
             }
-            // Never reached at minSdk 33; kept for the API < 29 contract.
-            @Suppress("DEPRECATION")
-            val base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val target = File(base, FOLDER.trimEnd('/'))
+            val target = appDownloadDir(context)
             if (!target.mkdirs() && !target.isDirectory) {
-                throw IllegalStateException("Cannot create $target")
+                throw IllegalStateException("Cannot create ${target.absolutePath}")
             }
             for ((name, bytes) in files) {
                 File(target, name).writeBytes(bytes)
             }
-            return files.size
+            return files.size to target.absolutePath
         }
 
+        private fun appDownloadDir(context: Context): File {
+            // getExternalFilesDir() can be null when no external volume is
+            // mounted; internal storage is a fine place for a shared zip.
+            val root = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: File(context.filesDir, "Download")
+            return File(root, FOLDER)
+        }
+
+        @RequiresApi(Build.VERSION_CODES.Q)
+        private fun writeToSharedDownloads(
+            context: Context,
+            files: List<Pair<String, ByteArray>>,
+        ): Int {
+            val resolver = context.contentResolver
+            var count = 0
+            for ((name, bytes) in files) {
+                deleteExisting(resolver, name)
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("MediaStore insert failed for $name")
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Cannot open $uri for $name")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                count++
+            }
+            return count
+        }
+
+        @RequiresApi(Build.VERSION_CODES.Q)
         private fun deleteExisting(resolver: ContentResolver, name: String) {
             runCatching {
                 val selection = "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND " +

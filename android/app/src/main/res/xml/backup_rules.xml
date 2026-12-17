@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pre-Android 12 (API 26-30) backup rules.  Android 12+ reads
+  data_extraction_rules.xml instead; this file keeps the same exclusions on
+  Android 8.0 through 11, where the older attribute is the only one honoured.
+  SAF grants and the persisted queue are device-local by nature, so neither is
+  worth restoring onto a different phone.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="datastore" />
+</full-backup-content>

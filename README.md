@@ -30,7 +30,7 @@ Make, convert, and open Xbox ISOs — from your phone.
 
 ## Quick start
 
-1. Download **[Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** — one install for both **arm32 and arm64** phones (Android 13+).
+1. Download **[Extract-Xiso.Apk](https://github.com/Nazatric/extract-xiso-android/releases/latest)** — one install for both **arm32 and arm64** phones, **Android 8.0 (Oreo) and newer**.
 2. Open it — if Android asks, allow installs from this source.
 3. Pick a source (an `.iso` / `.xiso`, or a folder with `default.xex` in it), choose where things should go, and press **Start**.
 
@@ -45,6 +45,7 @@ Make, convert, and open Xbox ISOs — from your phone.
 - **📂 Folder in, ISO out** — point it at a `default.xex` folder and it builds you a clean, verified image.
 - **✅ Done means verified** — every job re-reads what it wrote and checksums it before calling itself finished.
 - **🔎 A quick look first** — file count, size and sensible formats, before you commit to anything.
+- **📱 Runs on the phone you already own** — Android 8.0 through the current release, 32-bit or 64-bit, and CI boots one emulator per Android version from 8.0 to 13 to prove it.
 
 <details>
 <summary><b>💻 Desktop CLI</b> — the original extract-xiso, if you prefer a terminal (click to expand)</summary>
@@ -146,6 +147,11 @@ debug-telemetry string sneaks into the dex, and again if the universal APK is
 missing either `armeabi-v7a` or `arm64-v8a`. Pushes to `master` also refresh the
 [debug pre-release](https://github.com/Nazatric/extract-xiso-android/releases/tag/debug),
 which is the same debug APK published for testers.
+
+A separate `compat-smoke` job then boots an emulator for Android 8.0, 9, 10, 11,
+12 and 13, installs the debug APK and fails the build if the process dies, if
+the crash buffer mentions the app, or if the main screen never comes up. That is
+the evidence behind the "Android 8.0+" claim, not an assumption.
 
 </details>
 

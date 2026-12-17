@@ -36,8 +36,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Debug-only Settings entry point (bottom of the screen): flushes every
- * rolling buffer plus logcat and the crash trail into the public
- * `Download/logs.xiso/` folder through MediaStore — no storage permission.
+ * rolling buffer plus logcat and the crash trail into `Download/logs.xiso/`
+ * through MediaStore on Android 10+, and into the app's own external
+ * Download folder on Android 8.0/9 — neither asks for a storage permission.
  */
 @Composable
 fun DebugLogsSection(settings: AppSettings) {
@@ -68,7 +69,7 @@ fun DebugLogsSection(settings: AppSettings) {
                         }
                         exporting = false
                         val message = if (result.success) {
-                            "Saved ${result.fileCount} files to Download/logs.xiso/"
+                            "Saved ${result.fileCount} files to ${result.path}"
                         } else {
                             "Export failed: ${result.error}"
                         }
@@ -88,7 +89,7 @@ fun DebugLogsSection(settings: AppSettings) {
             Column(Modifier.weight(1f)) {
                 Text("Export Debug Logs", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    text = "Save all logs to Download/logs.xiso/",
+                    text = "Save every log file for sharing",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
